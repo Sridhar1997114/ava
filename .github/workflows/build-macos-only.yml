@@ -2,6 +2,15 @@ name: Build AVA v2 macOS DMGs (Apple Silicon + Intel)
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Which macOS architecture to build"
+        type: choice
+        default: both
+        options:
+          - both
+          - arm64
+          - intel
   push:
     paths:
       - '.github/workflows/build-macos-only.yml'
@@ -19,7 +28,8 @@ permissions:
 jobs:
   build-macos-arm64:
     name: Build macOS Apple Silicon (Lite + Offline DMGs)
-    runs-on: macos-latest
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'arm64'
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +66,7 @@ jobs:
 
   build-macos-intel:
     name: Build macOS Intel x86_64 (Monterey 12+ · Lite + Offline DMGs)
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'intel'
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
