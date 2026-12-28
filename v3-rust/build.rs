@@ -6,6 +6,38 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/ava.ico");
     println!("cargo:rerun-if-changed=assets/ava.rc");
     println!("cargo:rerun-if-changed=assets/ava.manifest");
+    println!("cargo:rerun-if-changed=src/mac_ui.m");
+
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+        let obj = out_dir.join("mac_ui.o");
+        let lib = out_dir.join("libmac_ui.a");
+        let min_ver = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "12.0".to_string());
+        let status = Command::new("clang")
+            .args([
+                "-fobjc-arc",
+                "-O2",
+                &format!("-mmacosx-version-min={min_ver}"),
+                "-c",
+                "src/mac_ui.m",
+                "-o",
+                obj.to_str().unwrap(),
+            ])
+            .status()
+            .expect("Failed to invoke clang for src/mac_ui.m");
+        assert!(status.success(), "clang failed to compile src/mac_ui.m");
+        let ar_status = Command::new("ar")
+            .args(["rcs", lib.to_str().unwrap(), obj.to_str().unwrap()])
+            .status()
+            .expect("Failed to invoke ar for libmac_ui.a");
+        assert!(ar_status.success(), "ar failed to archive libmac_ui.a");
+        println!("cargo:rustc-link-search=native={}", out_dir.display());
+        println!("cargo:rustc-link-lib=static=mac_ui");
+        println!("cargo:rustc-link-lib=framework=Cocoa");
+        println!("cargo:rustc-link-lib=framework=QuartzCore");
+        println!("cargo:rustc-link-lib=framework=AVFoundation");
+        println!("cargo:rustc-link-lib=framework=ApplicationServices");
+    }
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         if let Ok(out) = Command::new("x86_64-w64-mingw32-clang").arg("-print-file-name=libunwind.a").output() {

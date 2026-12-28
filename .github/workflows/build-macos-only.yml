@@ -9,6 +9,9 @@ on:
       - 'v3-rust/src/main.rs'
       - 'v3-rust/src/paste.rs'
       - 'v3-rust/src/stt.rs'
+      - 'v3-rust/src/mac_ui.rs'
+      - 'v3-rust/src/mac_ui.m'
+      - 'v3-rust/build.rs'
 
 permissions:
   contents: write

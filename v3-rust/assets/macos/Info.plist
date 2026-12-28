@@ -27,7 +27,7 @@
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
     <key>LSUIElement</key>
-    <true/>
+    <false/>
     <key>NSMicrophoneUsageDescription</key>
     <string>AVA processes your voice 100% locally on your Mac for private speech-to-text dictation.</string>
     <key>NSAppleEventsUsageDescription</key>
