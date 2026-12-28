@@ -164,7 +164,7 @@ static void style_pill_button(NSButton *btn, NSString *title, NSColor *bg, NSCol
 @property (nonatomic, strong) NSTextField *wordsVal;
 @property (nonatomic, strong) NSTextField *savedVal;
 @property (nonatomic, strong) NSTextView *historyView;
-@property (nonatomic, strong) NSButton *copyUpiBtn;
+@property (nonatomic, strong) NSButton *upiCopyBtn;
 @property (nonatomic, strong) NSTimer *permTimer;
 @end
 
@@ -184,10 +184,10 @@ static AvaUiController *g_ui = nil;
 - (void)onCopyUpi:(id)sender       {
     (void)sender;
     push_action(4);
-    style_pill_button(self.copyUpiBtn, @"Copied!", col_rgb(22, 163, 74, 1.0), NSColor.whiteColor, 0.0);
+    style_pill_button(self.upiCopyBtn, @"Copied!", col_rgb(22, 163, 74, 1.0), NSColor.whiteColor, 0.0);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (g_ui) {
-            style_pill_button(g_ui.copyUpiBtn, @"Copy UPI", col_rgb(248, 249, 252, 1.0), col_rgb(10, 12, 16, 1.0), 0.12);
+            style_pill_button(g_ui.upiCopyBtn, @"Copy UPI", col_rgb(248, 249, 252, 1.0), col_rgb(10, 12, 16, 1.0), 0.12);
         }
     });
 }
@@ -416,8 +416,8 @@ void mac_ui_init(const char *model_label, const char *arch_label) {
 
     // 7. Footer bar (y: 16..52)
     [root addSubview:make_label(NSMakeRect(24, 24, 290, 18), @"Lifetime Free · UPI: 8826214348@ybl", 11.5, NSFontWeightMedium, muted, NSTextAlignmentLeft)];
-    ui.copyUpiBtn = make_pill_button(NSMakeRect(346, 20, 92, 28), @"Copy UPI", cardBg, ink, ui, @selector(onCopyUpi:));
-    [root addSubview:ui.copyUpiBtn];
+    ui.upiCopyBtn = make_pill_button(NSMakeRect(346, 20, 92, 28), @"Copy UPI", cardBg, ink, ui, @selector(onCopyUpi:));
+    [root addSubview:ui.upiCopyBtn];
     NSButton *quitBtn = make_pill_button(NSMakeRect(448, 20, 68, 28), @"Quit", NSColor.whiteColor, col_rgb(185, 28, 28, 1.0), ui, @selector(onQuit:));
     [root addSubview:quitBtn];
 
