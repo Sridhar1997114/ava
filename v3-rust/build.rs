@@ -13,7 +13,16 @@ fn main() {
         let obj = out_dir.join("mac_ui.o");
         let lib = out_dir.join("libmac_ui.a");
         let min_ver = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "12.0".to_string());
-        let status = Command::new("clang")
+        let clang_arch = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+            Ok("aarch64") => "arm64",
+            Ok("x86_64") => "x86_64",
+            _ => "",
+        };
+        let mut cmd = Command::new("clang");
+        if !clang_arch.is_empty() {
+            cmd.args(["-arch", clang_arch]);
+        }
+        let status = cmd
             .args([
                 "-fobjc-arc",
                 "-O2",

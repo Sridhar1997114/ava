@@ -24,18 +24,24 @@ ARCH="${TARGET_ARCH:-$(uname -m)}"
 # Ensure compatibility back to macOS 12 Monterey (2017 MacBook Air, etc.)
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
 export CMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}"
+export CMAKE_OSX_ARCHITECTURES="${ARCH}"
 
 mkdir -p "$DIST_DIR" "$V3_DIR/assets/ort" "$WHISPER_DIR"
 
 echo "[1/5] Building ava release binary for macOS (${ARCH}, min macOS ${MACOSX_DEPLOYMENT_TARGET})..."
 cd "$V3_DIR"
-cargo build --release --bin ava
-
-BIN_PATH="$V3_DIR/target/release/ava"
+if [ -n "${CARGO_TARGET:-}" ]; then
+  cargo build --release --target "$CARGO_TARGET" --bin ava
+  BIN_PATH="$V3_DIR/target/$CARGO_TARGET/release/ava"
+else
+  cargo build --release --bin ava
+  BIN_PATH="$V3_DIR/target/release/ava"
+fi
 if [ ! -f "$BIN_PATH" ]; then
   echo "ERROR: Missing release binary at $BIN_PATH" >&2
   exit 1
 fi
+file "$BIN_PATH" || true
 
 HAS_ORT=0
 if [ "$ARCH" = "arm64" ]; then
@@ -55,7 +61,7 @@ if [ "$ARCH" = "arm64" ]; then
     fi
     rm -f "$TMP_TGZ"
   fi
-  if [ ! -f "$ORT_DYLIB" ] && command -v brew >/dev/null 2>&1; then
+  if [ ! -f "$ORT_DYLIB" ] && [ "$(uname -m)" = "arm64" ] && command -v brew >/dev/null 2>&1; then
     brew install onnxruntime || true
     BREW_PREFIX="$(brew --prefix onnxruntime 2>/dev/null || true)"
     if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libonnxruntime.dylib" ]; then

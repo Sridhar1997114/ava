@@ -10,6 +10,7 @@ on:
         options:
           - both
           - arm64
+          - arm64-cross
           - intel
   push:
     paths:
@@ -94,6 +95,52 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Intel DMGs to Release ava-v2.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view ava-v2.0 >/dev/null 2>&1; then
+            gh release create ava-v2.0 --title "AVA v2.0 — 100% Private Local Voice AI (Windows & macOS)" --notes "Official AVA v2.0 desktop installers."
+          fi
+          gh release upload ava-v2.0 v3-rust/dist/macos/*.dmg --clobber
+
+  build-macos-arm64-cross:
+    name: Build macOS Apple Silicon (cross on macos-15-intel · Lite + Offline DMGs)
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'arm64-cross'
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (with aarch64-apple-darwin target)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin
+
+      - name: Ensure CMake for whisper-rs-sys
+        run: command -v cmake >/dev/null 2>&1 || brew install cmake
+
+      - name: Cross-build Apple Silicon Lite & Offline DMGs
+        env:
+          BUILD_OFFLINE_DMG: "1"
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+          TARGET_ARCH: "arm64"
+          CARGO_TARGET: "aarch64-apple-darwin"
+        run: |
+          chmod +x v3-rust/scripts/build_macos_dmg.sh
+          ./v3-rust/scripts/build_macos_dmg.sh
+
+      - name: Verify arm64 binary architecture
+        run: |
+          file v3-rust/target/aarch64-apple-darwin/release/ava
+          lipo -archs v3-rust/target/aarch64-apple-darwin/release/ava | grep -q arm64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AVA-macOS-AppleSilicon
+          path: v3-rust/dist/macos/*.dmg
+          if-no-files-found: error
+
+      - name: Upload Apple Silicon DMGs to Release ava-v2.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
