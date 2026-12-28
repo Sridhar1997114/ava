@@ -848,8 +848,12 @@ fn locate_existing_model(tier: ModelTier) -> Option<PathBuf> {
     let fname = tier.filename();
 
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for candidate in [dir.join("models").join(fname), dir.join(fname)] {
+        for ancestor in exe.ancestors().take(5) {
+            for candidate in [
+                ancestor.join("models").join(fname),
+                ancestor.join("Resources").join("models").join(fname),
+                ancestor.join(fname),
+            ] {
                 if candidate.exists() {
                     return Some(candidate);
                 }
@@ -935,7 +939,7 @@ fn ensure_parakeet_dir() -> Result<PathBuf, String> {
     let _ = std::process::Command::new("osascript")
         .args([
             "-e",
-            "display notification \"AVA is ready! Hold Ctrl+Space to dictate locally.\" with title \"AVA by AGNAA\"",
+            "display notification \"AVA is ready! Hold Option+Command to dictate locally.\" with title \"AVA by AGNAA\"",
         ])
         .spawn();
     Ok(model_dir)
@@ -958,8 +962,24 @@ fn ensure_model(tier: ModelTier) -> Result<PathBuf, String> {
         return Ok(model_path);
     }
 
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("osascript")
+        .args([
+            "-e",
+            "display notification \"Downloading local voice model (~60 MB, one-time)...\" with title \"AVA by AGNAA\"",
+        ])
+        .spawn();
+
     let agent = build_tls_agent()?;
     download_to_file(&agent, tier.url(), &model_path, fname)?;
+
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("osascript")
+        .args([
+            "-e",
+            "display notification \"AVA is ready! Hold Option+Command to dictate locally.\" with title \"AVA by AGNAA\"",
+        ])
+        .spawn();
     Ok(model_path)
 }
 #[cfg(test)]

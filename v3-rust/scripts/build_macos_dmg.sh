@@ -1,21 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build AVA v2 (Rust + Parakeet) for macOS:
-#   dist/macos/AVA-v2.0-macOS-Lite.dmg     (~20 MB; downloads Parakeet v3 INT8 on first run)
-#   dist/macos/AVA-v2.0-macOS-Offline.dmg  (~700 MB; Parakeet v3 INT8 pre-bundled offline)
+# Build AVA v2 for macOS (Apple Silicon arm64 & Intel x86_64):
+#   arm64:
+#     dist/macos/AVA-v2.0-macOS-Lite.dmg          (~17 MB; downloads Parakeet v3 INT8 on first open)
+#     dist/macos/AVA-v2.0-macOS-Offline.dmg       (~690 MB; Parakeet v3 INT8 pre-bundled offline)
+#   x86_64 (Intel Macs, e.g. 2017 MacBook Air on macOS 12 Monterey+):
+#     dist/macos/AVA-v2.0-macOS-Intel-Lite.dmg    (~8 MB; downloads compact ~60 MB local Whisper EN engine on first open)
+#     dist/macos/AVA-v2.0-macOS-Intel-Offline.dmg (~68 MB; compact local Whisper EN engine pre-bundled offline)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 V3_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(cd "$V3_DIR/.." && pwd)"
 DIST_DIR="$V3_DIR/dist/macos"
 PAR_DIR="$V3_DIR/assets/parakeet-tdt-0.6b-v3-int8"
+WHISPER_DIR="$V3_DIR/assets/whisper"
+WHISPER_MODEL="ggml-base.en-q5_1.bin"
+WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL}"
 ORT_DYLIB="$V3_DIR/assets/ort/libonnxruntime.dylib"
 ORT_VERSION="${ORT_VERSION:-1.32.0}"
+ARCH="${TARGET_ARCH:-$(uname -m)}"
 
-mkdir -p "$DIST_DIR" "$V3_DIR/assets/ort"
+# Ensure compatibility back to macOS 12 Monterey (2017 MacBook Air, etc.)
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
+export CMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}"
 
-echo "[1/5] Building ava release binary..."
+mkdir -p "$DIST_DIR" "$V3_DIR/assets/ort" "$WHISPER_DIR"
+
+echo "[1/5] Building ava release binary for macOS (${ARCH}, min macOS ${MACOSX_DEPLOYMENT_TARGET})..."
 cd "$V3_DIR"
 cargo build --release --bin ava
 
@@ -25,39 +37,38 @@ if [ ! -f "$BIN_PATH" ]; then
   exit 1
 fi
 
-echo "[2/5] Ensuring libonnxruntime.dylib..."
-if [ ! -f "$ORT_DYLIB" ]; then
-  ARCH="$(uname -m)"
-  if [ "$ARCH" = "arm64" ]; then
+HAS_ORT=0
+if [ "$ARCH" = "arm64" ]; then
+  echo "[2/5] Ensuring libonnxruntime.dylib (Apple Silicon arm64, ORT ${ORT_VERSION})..."
+  if [ ! -f "$ORT_DYLIB" ]; then
     ORT_TGZ="onnxruntime-osx-arm64-${ORT_VERSION}.tgz"
-  else
-    ORT_TGZ="onnxruntime-osx-x86_64-${ORT_VERSION}.tgz"
-  fi
-  ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${ORT_TGZ}"
-  TMP_TGZ="$(mktemp -t ort.XXXXXX.tgz)"
-  if curl -fsSL -o "$TMP_TGZ" "$ORT_URL"; then
-    TMP_EXT="$(mktemp -d)"
-    tar -xzf "$TMP_TGZ" -C "$TMP_EXT"
-    FOUND_DYLIB="$(find "$TMP_EXT" -name "libonnxruntime*.dylib" -type f | head -n 1 || true)"
-    if [ -n "$FOUND_DYLIB" ]; then
-      cp -L "$FOUND_DYLIB" "$ORT_DYLIB"
+    ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${ORT_TGZ}"
+    TMP_TGZ="$(mktemp -t ort.XXXXXX.tgz)"
+    if curl -fsSL -o "$TMP_TGZ" "$ORT_URL"; then
+      TMP_EXT="$(mktemp -d)"
+      tar -xzf "$TMP_TGZ" -C "$TMP_EXT"
+      FOUND_DYLIB="$(find "$TMP_EXT" -name "libonnxruntime*.dylib" -type f | head -n 1 || true)"
+      if [ -n "$FOUND_DYLIB" ]; then
+        cp -L "$FOUND_DYLIB" "$ORT_DYLIB"
+      fi
+      rm -rf "$TMP_EXT"
     fi
-    rm -rf "$TMP_EXT"
+    rm -f "$TMP_TGZ"
   fi
-  rm -f "$TMP_TGZ"
-fi
-
-if [ ! -f "$ORT_DYLIB" ] && command -v brew >/dev/null 2>&1; then
-  brew install onnxruntime || true
-  BREW_PREFIX="$(brew --prefix onnxruntime 2>/dev/null || true)"
-  if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libonnxruntime.dylib" ]; then
-    cp -L "$BREW_PREFIX/lib/libonnxruntime.dylib" "$ORT_DYLIB"
+  if [ ! -f "$ORT_DYLIB" ] && command -v brew >/dev/null 2>&1; then
+    brew install onnxruntime || true
+    BREW_PREFIX="$(brew --prefix onnxruntime 2>/dev/null || true)"
+    if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libonnxruntime.dylib" ]; then
+      cp -L "$BREW_PREFIX/lib/libonnxruntime.dylib" "$ORT_DYLIB"
+    fi
   fi
-fi
-
-if [ ! -f "$ORT_DYLIB" ]; then
-  echo "ERROR: libonnxruntime.dylib not found. Place it at $ORT_DYLIB or install via Homebrew." >&2
-  exit 1
+  if [ ! -f "$ORT_DYLIB" ]; then
+    echo "ERROR: libonnxruntime.dylib not found for arm64." >&2
+    exit 1
+  fi
+  HAS_ORT=1
+else
+  echo "[2/5] Intel x86_64 build: skipping ORT 1.32 dylib (uses built-in Whisper CPU engine — zero external dylib needed)."
 fi
 
 echo "[3/5] Generating ava.icns..."
@@ -90,17 +101,25 @@ build_bundle() {
   cp "$V3_DIR/assets/THIRD_PARTY_LICENSES.txt" "$APP_DIR/Contents/Resources/THIRD_PARTY_LICENSES.txt"
   cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/ava"
   chmod +x "$APP_DIR/Contents/MacOS/ava"
-  cp -L "$ORT_DYLIB" "$APP_DIR/Contents/Frameworks/libonnxruntime.dylib"
+
+  if [ "$HAS_ORT" = "1" ]; then
+    cp -L "$ORT_DYLIB" "$APP_DIR/Contents/Frameworks/libonnxruntime.dylib"
+  fi
 
   if [ "$MODE" = "offline" ]; then
-    mkdir -p "$APP_DIR/Contents/Resources/models/parakeet-tdt-0.6b-v3-int8"
-    for f in config.json vocab.txt decoder_joint-model.int8.onnx encoder-model.int8.onnx; do
-      if [ ! -s "$PAR_DIR/$f" ]; then
-        echo "ERROR: Missing Parakeet file $PAR_DIR/$f for offline DMG" >&2
-        exit 1
-      fi
-      cp "$PAR_DIR/$f" "$APP_DIR/Contents/Resources/models/parakeet-tdt-0.6b-v3-int8/$f"
-    done
+    if [ "$ARCH" = "arm64" ]; then
+      mkdir -p "$APP_DIR/Contents/Resources/models/parakeet-tdt-0.6b-v3-int8"
+      for f in config.json vocab.txt decoder_joint-model.int8.onnx encoder-model.int8.onnx; do
+        if [ ! -s "$PAR_DIR/$f" ]; then
+          echo "ERROR: Missing Parakeet file $PAR_DIR/$f for offline DMG" >&2
+          exit 1
+        fi
+        cp "$PAR_DIR/$f" "$APP_DIR/Contents/Resources/models/parakeet-tdt-0.6b-v3-int8/$f"
+      done
+    else
+      mkdir -p "$APP_DIR/Contents/Resources/models"
+      cp "$WHISPER_DIR/$WHISPER_MODEL" "$APP_DIR/Contents/Resources/models/$WHISPER_MODEL"
+    fi
   fi
 
   if [ -n "${APPLE_CODESIGN_IDENTITY:-}" ]; then
@@ -115,35 +134,47 @@ build_bundle() {
   ln -s /Applications "$STAGE_DIR/Applications"
 
   local DMG_NAME
-  if [ "$MODE" = "offline" ]; then
-    DMG_NAME="AVA-v2.0-macOS-Offline.dmg"
+  if [ "$ARCH" = "arm64" ]; then
+    if [ "$MODE" = "offline" ]; then
+      DMG_NAME="AVA-v2.0-macOS-Offline.dmg"
+    else
+      DMG_NAME="AVA-v2.0-macOS-Lite.dmg"
+    fi
   else
-    DMG_NAME="AVA-v2.0-macOS-Lite.dmg"
+    if [ "$MODE" = "offline" ]; then
+      DMG_NAME="AVA-v2.0-macOS-Intel-Offline.dmg"
+    else
+      DMG_NAME="AVA-v2.0-macOS-Intel-Lite.dmg"
+    fi
   fi
+
   local OUT_DMG="$DIST_DIR/$DMG_NAME"
   rm -f "$OUT_DMG"
   hdiutil create -volname "AVA by AGNAA" -srcfolder "$STAGE_DIR" -ov -format UDZO "$OUT_DMG"
-
-  if [ "$MODE" = "lite" ]; then
-    (cd "$WORK_DIR" && zip -r -y -q "$DIST_DIR/AVA-v2.0-macOS-Lite-App.zip" "AVA.app")
-  fi
   rm -rf "$WORK_DIR"
   echo "Built: $OUT_DMG ($(du -h "$OUT_DMG" | cut -f1))"
 }
 
-echo "[4/5] Building Lite DMG (~20 MB, downloads Parakeet on first open)..."
+echo "[4/5] Building Lite DMG (${ARCH})..."
 build_bundle "lite"
 
 if [ "${BUILD_OFFLINE_DMG:-1}" = "1" ]; then
-  echo "[5/5] Ensuring Parakeet v3 INT8 files and building Offline DMG (~700 MB)..."
-  mkdir -p "$PAR_DIR"
-  BASE_URL="https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main"
-  for f in config.json vocab.txt decoder_joint-model.int8.onnx encoder-model.int8.onnx; do
-    if [ ! -s "$PAR_DIR/$f" ]; then
-      echo "  Downloading $f..."
-      curl -fSL -o "$PAR_DIR/$f" "$BASE_URL/$f"
+  if [ "$ARCH" = "arm64" ]; then
+    echo "[5/5] Ensuring Parakeet v3 INT8 files and building Apple Silicon Offline DMG..."
+    mkdir -p "$PAR_DIR"
+    BASE_URL="https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main"
+    for f in config.json vocab.txt decoder_joint-model.int8.onnx encoder-model.int8.onnx; do
+      if [ ! -s "$PAR_DIR/$f" ]; then
+        echo "  Downloading $f..."
+        curl -fSL -o "$PAR_DIR/$f" "$BASE_URL/$f"
+      fi
+    done
+  else
+    echo "[5/5] Ensuring Whisper Base EN model and building Intel Offline DMG..."
+    if [ ! -s "$WHISPER_DIR/$WHISPER_MODEL" ]; then
+      curl -fSL -o "$WHISPER_DIR/$WHISPER_MODEL" "$WHISPER_URL"
     fi
-  done
+  fi
   build_bundle "offline"
 else
   echo "[5/5] Skipping Offline DMG (BUILD_OFFLINE_DMG=0)."
