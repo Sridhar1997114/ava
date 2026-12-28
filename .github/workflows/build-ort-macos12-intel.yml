@@ -1,0 +1,80 @@
+name: Build ORT 1.23.2 (macOS 12 Monterey x86_64)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ort-x86-64-macos12:
+    name: Build libonnxruntime 1.23.2 (x86_64, minos 12.0)
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - name: Check CPU & Disk
+        run: |
+          sysctl -n hw.ncpu hw.memsize
+          df -h
+
+      - name: Install build tools
+        run: |
+          brew install cmake ninja python@3.12 || true
+
+      - name: Clone onnxruntime v1.23.2 (shallow)
+        run: |
+          git clone --depth 1 --branch v1.23.2 https://github.com/microsoft/onnxruntime.git "$RUNNER_TEMP/ort"
+
+      - name: Build minimal CPU-only shared lib for macOS 12.0 x86_64
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: |
+          cd "$RUNNER_TEMP/ort"
+          ./build.sh \
+            --config Release \
+            --build_shared_lib \
+            --skip_tests \
+            --skip_submodule_sync \
+            --parallel \
+            --osx_arch x86_64 \
+            --cmake_extra_defines \
+              CMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+              onnxruntime_BUILD_UNIT_TESTS=OFF \
+              onnxruntime_ENABLE_PYTHON=OFF \
+              onnxruntime_BUILD_BENCHMARKS=OFF \
+              onnxruntime_BUILD_CSHARP=OFF \
+              onnxruntime_USE_COREML=OFF \
+              onnxruntime_ENABLE_TRAINING=OFF \
+            --build_dir "$RUNNER_TEMP/ort_build"
+
+      - name: Verify Mach-O arch & minos 12.0 and upload asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OUT="$RUNNER_TEMP/ort_build/Release"
+          DYLIB="$(find "$OUT" -maxdepth 2 -name "libonnxruntime.1.23.2.dylib" -type f | head -n 1)"
+          if [ -z "$DYLIB" ]; then
+            DYLIB="$(find "$OUT" -maxdepth 2 -name "libonnxruntime*.dylib" -type f | head -n 1)"
+          fi
+          if [ -z "$DYLIB" ]; then
+            echo "ERROR: libonnxruntime dylib not found in $OUT" >&2
+            ls -la "$OUT" || true
+            exit 1
+          fi
+          echo "Found: $DYLIB"
+          file "$DYLIB"
+          lipo -archs "$DYLIB"
+          vtool -show-build "$DYLIB"
+          otool -L "$DYLIB" | head -n 20
+
+          STAGE="$RUNNER_TEMP/ort_pkg"
+          mkdir -p "$STAGE"
+          cp -L "$DYLIB" "$STAGE/libonnxruntime.dylib"
+          install_name_tool -id "@rpath/libonnxruntime.dylib" "$STAGE/libonnxruntime.dylib"
+          tar -czf "$STAGE/ort-1.23.2-osx-x86_64-macos12.tar.gz" -C "$STAGE" libonnxruntime.dylib
+          ls -lh "$STAGE/ort-1.23.2-osx-x86_64-macos12.tar.gz"
+
+          if ! gh release view ort-deps --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create ort-deps --repo "${{ github.repository }}" --title "Cached Native Runtime Dependencies" --notes "Internal cached build artifacts."
+          fi
+          gh release upload ort-deps "$STAGE/ort-1.23.2-osx-x86_64-macos12.tar.gz" --repo "${{ github.repository }}" --clobber
