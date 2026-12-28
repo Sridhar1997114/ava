@@ -1,0 +1,50 @@
+name: Build AVA v2 macOS DMG
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-macos-only.yml'
+      - 'v3-rust/scripts/build_macos_dmg.sh'
+      - 'v3-rust/src/main.rs'
+      - 'v3-rust/src/paste.rs'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS (Apple Silicon DMG)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - name: Ensure CMake for whisper-rs-sys
+        run: command -v cmake >/dev/null 2>&1 || brew install cmake
+
+      - name: Build macOS App & Lite DMG
+        env:
+          BUILD_OFFLINE_DMG: "0"
+        run: |
+          chmod +x v3-rust/scripts/build_macos_dmg.sh
+          ./v3-rust/scripts/build_macos_dmg.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AVA-macOS-Lite
+          path: v3-rust/dist/macos/*.dmg
+          if-no-files-found: error
+
+      - name: Upload DMG to Release ava-v2.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view ava-v2.0 >/dev/null 2>&1; then
+            gh release create ava-v2.0 --title "AVA v2.0 — 100% Private Local Voice AI (Windows & macOS)" --notes "Official AVA v2.0 desktop installers."
+          fi
+          gh release upload ava-v2.0 v3-rust/dist/macos/*.dmg --clobber
