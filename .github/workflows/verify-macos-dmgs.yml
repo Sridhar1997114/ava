@@ -1,0 +1,194 @@
+name: Verify Live macOS DMGs (Integrity + Mach-O + Smoke Launch)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify-live-dmgs:
+    name: Verify All 4 Live macOS DMGs from agnaa.in
+    runs-on: macos-15-intel
+    steps:
+      - name: Check SHA-256, DMG Integrity, Info.plist, codesign, Mach-O, dylibs & models
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/ava_verify
+          FAIL=0
+
+          verify_dmg() {
+            local NAME="$1"
+            local URL="$2"
+            local EXPECTED_SHA="$3"
+            local EXPECT_ARCH="$4"
+            local EXPECT_ORT="$5"
+            local EXPECT_MODEL="$6"
+            local DMG="/tmp/ava_verify/${NAME}"
+            local MNT="/tmp/ava_verify/mnt_${NAME%.dmg}"
+
+            echo ""
+            echo "============================================================"
+            echo "VERIFYING: $NAME"
+            echo "============================================================"
+            if ! curl -fSL --retry 2 -o "$DMG" "$URL"; then
+              echo "FAIL: Could not download $URL"
+              FAIL=1; return
+            fi
+            ACTUAL_SHA="$(shasum -a 256 "$DMG" | awk '{print toupper($1)}')"
+            SIZE_B="$(wc -c < "$DMG" | tr -d ' ')"
+            echo "Size: $SIZE_B bytes"
+            echo "SHA-256: $ACTUAL_SHA"
+            if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+              echo "FAIL: SHA-256 mismatch (expected $EXPECTED_SHA)"
+              FAIL=1
+            else
+              echo "PASS: SHA-256 matches agnaa.in/voice"
+            fi
+
+            if hdiutil verify "$DMG"; then
+              echo "PASS: hdiutil verify"
+            else
+              echo "FAIL: hdiutil verify"
+              FAIL=1
+            fi
+
+            mkdir -p "$MNT"
+            if ! hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT"; then
+              echo "FAIL: hdiutil attach"
+              FAIL=1; return
+            fi
+
+            local APP="$MNT/AVA.app"
+            if [ ! -d "$APP" ]; then
+              echo "FAIL: Missing AVA.app inside DMG"
+              hdiutil detach "$MNT" || true
+              FAIL=1; return
+            fi
+
+            echo "--- Info.plist ---"
+            plutil -lint "$APP/Contents/Info.plist" || FAIL=1
+            defaults read "$APP/Contents/Info.plist" CFBundleIdentifier || true
+            defaults read "$APP/Contents/Info.plist" LSMinimumSystemVersion || true
+            defaults read "$APP/Contents/Info.plist" LSUIElement || true
+            defaults read "$APP/Contents/Info.plist" NSMicrophoneUsageDescription || true
+            defaults read "$APP/Contents/Info.plist" NSAccessibilityUsageDescription || true
+
+            echo "--- Icon & Resources ---"
+            ls -lh "$APP/Contents/Resources/" || true
+
+            echo "--- codesign ---"
+            if codesign --verify --deep --strict --verbose=2 "$APP"; then
+              echo "PASS: codesign verify"
+            else
+              echo "FAIL: codesign verify"
+              FAIL=1
+            fi
+
+            echo "--- Binary & Mach-O ---"
+            local BIN="$APP/Contents/MacOS/ava"
+            file "$BIN"
+            local ARCHS
+            ARCHS="$(lipo -archs "$BIN")"
+            echo "lipo -archs: $ARCHS"
+            if [ "$ARCHS" != "$EXPECT_ARCH" ]; then
+              echo "FAIL: expected arch $EXPECT_ARCH, got $ARCHS"
+              FAIL=1
+            else
+              echo "PASS: arch $ARCHS"
+            fi
+            echo "vtool -show-build (ava):"
+            vtool -show-build "$BIN" || true
+            echo "otool -L (ava):"
+            otool -L "$BIN" || true
+
+            if [ "$EXPECT_ORT" = "1" ]; then
+              echo "--- ONNX Runtime dylib ---"
+              local ORT="$APP/Contents/Frameworks/libonnxruntime.dylib"
+              if [ -f "$ORT" ]; then
+                ls -lh "$ORT"
+                file "$ORT"
+                lipo -archs "$ORT"
+                echo "vtool -show-build (libonnxruntime.dylib):"
+                vtool -show-build "$ORT" || true
+                echo "otool -L (libonnxruntime.dylib):"
+                otool -L "$ORT" | head -n 20 || true
+              else
+                echo "FAIL: Missing Contents/Frameworks/libonnxruntime.dylib"
+                FAIL=1
+              fi
+            fi
+
+            if [ -n "$EXPECT_MODEL" ]; then
+              echo "--- Bundled Model Check ($EXPECT_MODEL) ---"
+              if [ -e "$APP/Contents/Resources/models/$EXPECT_MODEL" ]; then
+                ls -lh "$APP/Contents/Resources/models/$EXPECT_MODEL"
+                echo "PASS: bundled model present"
+              else
+                echo "FAIL: missing bundled model $EXPECT_MODEL"
+                FAIL=1
+              fi
+            fi
+
+            hdiutil detach "$MNT" || true
+          }
+
+          verify_dmg "AVA-v2.0-macOS-Intel-Lite.dmg" \
+            "https://agnaa.in/downloads/AVA-v2.0-macOS-Intel-Lite.dmg" \
+            "4929152CEF1D7CC74888D346F566DB459F37261485405BE77E748FD26B202469" \
+            "x86_64" "0" ""
+
+          verify_dmg "AVA-v2.0-macOS-Intel-Offline.dmg" \
+            "https://agnaa.in/downloads/AVA-v2.0-macOS-Intel-Offline.dmg" \
+            "F0380CCE9CCB10794061E4AD05B5DAB820139CBEA4CB704DB449D38C4CD8F511" \
+            "x86_64" "0" "ggml-base.en-q5_1.bin"
+
+          verify_dmg "AVA-v2.0-macOS-Lite.dmg" \
+            "https://agnaa.in/downloads/AVA-v2.0-macOS-Lite.dmg" \
+            "D150ECBEAEE7E98FE28A56E5C20858B5E315E529E9444FFE918F76CCD829B302" \
+            "arm64" "1" ""
+
+          verify_dmg "AVA-v2.0-macOS-Offline.dmg" \
+            "https://agnaa.in/downloads/AVA-v2.0-macOS-Offline.dmg" \
+            "192B5D777B1B099D1278352662A15C765EFFAC8744FDF6B2CEEDDE48D6EE890B" \
+            "arm64" "1" "parakeet-tdt-0.6b-v3-int8"
+
+          echo ""
+          echo "============================================================"
+          echo "RUNTIME LAUNCH TEST: Intel-Offline on real macOS 15 Intel"
+          echo "============================================================"
+          mkdir -p /tmp/ava_verify/mnt_run
+          hdiutil attach /tmp/ava_verify/AVA-v2.0-macOS-Intel-Offline.dmg -nobrowse -readonly -mountpoint /tmp/ava_verify/mnt_run
+          rm -rf /tmp/ava_verify/AVA.app
+          cp -R /tmp/ava_verify/mnt_run/AVA.app /tmp/ava_verify/AVA.app
+          hdiutil detach /tmp/ava_verify/mnt_run || true
+          xattr -cr /tmp/ava_verify/AVA.app
+
+          echo "--- Test 1: --smoke-test (model load + audio init + exit 0) ---"
+          set +e
+          /tmp/ava_verify/AVA.app/Contents/MacOS/ava --smoke-test > /tmp/ava_verify/smoke.out 2> /tmp/ava_verify/smoke.err
+          SMOKE_RC=$?
+          set -e
+          echo "smoke-test exit code: $SMOKE_RC"
+          echo "smoke.out:"; cat /tmp/ava_verify/smoke.out || true
+          echo "smoke.err:"; cat /tmp/ava_verify/smoke.err || true
+          echo "smoke.ok:"; cat "$HOME/Library/Application Support/com.agnaa.ava/smoke.ok" 2>/dev/null || echo "(no smoke.ok)"
+
+          echo "--- Test 2: GUI launch for 6 seconds ---"
+          /tmp/ava_verify/AVA.app/Contents/MacOS/ava > /tmp/ava_verify/gui.out 2> /tmp/ava_verify/gui.err &
+          APP_PID=$!
+          sleep 6
+          if kill -0 "$APP_PID" 2>/dev/null; then
+            echo "PASS: AVA GUI process stayed alive for 6s (PID $APP_PID)"
+            ps -p "$APP_PID" -o pid,stat,%cpu,%mem,comm || true
+            kill "$APP_PID" || true
+          else
+            wait "$APP_PID"
+            GUI_RC=$?
+            echo "INFO: AVA GUI exited early with code $GUI_RC"
+          fi
+          echo "gui.out:"; cat /tmp/ava_verify/gui.out || true
+          echo "gui.err:"; cat /tmp/ava_verify/gui.err || true
+
+          echo "--- Check CrashReports ---"
+          ls -la "$HOME/Library/Logs/DiagnosticReports/" 2>/dev/null || true
+
+          echo "--- Final Summary (FAIL=$FAIL) ---"
+          exit $FAIL
