@@ -475,7 +475,7 @@ fn main() {
 
     let tts = Arc::new(TtsEngine::new());
     let mut history = HistoryStore::load();
-    #[cfg(target_os = "windows")]
+    #[allow(unused_mut)]
     let mut supporter = SupporterStore::load();
 
     if is_smoke {
