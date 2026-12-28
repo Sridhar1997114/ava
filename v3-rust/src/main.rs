@@ -61,6 +61,10 @@ enum AppEvent {
     LiveText(String),
     Status(String, StatusKind),
     ModelAndLang(String, String),
+    #[cfg(target_os = "macos")]
+    EngineReady(Arc<SttEngine>),
+    #[cfg(target_os = "macos")]
+    EngineFailed(String),
     #[cfg(target_os = "windows")]
     MicTestFinish,
 }
@@ -379,10 +383,11 @@ fn spawn_transcribe(
     tap: AudioTap,
     engine_slot: Arc<Mutex<Arc<SttEngine>>>,
     ev_tx: Sender<AppEvent>,
+    auto_paste: bool,
 ) {
     let _ = ev_tx.send(AppEvent::Tray(TrayState::Processing));
     let _ = ev_tx.send(AppEvent::Status(
-        "Transcribing locally...".to_string(),
+        "Transcribing...".to_string(),
         StatusKind::Processing,
     ));
 
@@ -411,17 +416,22 @@ fn spawn_transcribe(
             Ok(out) if !out.text.is_empty() => {
                 let formatted = formatter::format_transcript(&out.text);
                 let ms = t0.elapsed().as_millis();
-                if let Err(e) = paste::copy_and_paste(&formatted) {
-                    eprintln!("Paste error (text is in clipboard): {e}");
+                if auto_paste {
+                    if let Err(e) = paste::copy_and_paste(&formatted) {
+                        eprintln!("Paste error (text is in clipboard): {e}");
+                    }
+                } else if let Ok(mut cb) = arboard::Clipboard::new() {
+                    let _ = cb.set_text(formatted.clone());
                 }
                 let accel = if out.used_gpu { "GPU" } else { "CPU" };
                 #[cfg(target_os = "macos")]
                 let hint = "⌥ Option + ⌘ Command";
                 #[cfg(not(target_os = "macos"))]
                 let hint = "Ctrl + Win";
+                let verb = if auto_paste { "Pasted" } else { "Copied" };
                 let _ = ev_tx.send(AppEvent::Transcript(formatted, false));
                 let _ = ev_tx.send(AppEvent::Status(
-                    format!("Pasted in {ms} ms {accel} ({duration_s:.1}s)  •  Hold [{hint}]"),
+                    format!("{verb} in {ms} ms {accel} ({duration_s:.1}s)  •  Hold [{hint}]"),
                     StatusKind::Success,
                 ));
             }
@@ -477,21 +487,53 @@ fn main() {
     let saved_lang = history::load_lang_pref()
         .map(|s| LangMode::from_pref(&s))
         .unwrap_or(LangMode::English);
+
+    #[cfg(not(target_os = "macos"))]
     let initial_engine = Arc::new(
         SttEngine::load_preferred(saved_model, saved_lang)
             .expect("Failed to initialize AVA speech engine"),
     );
+    #[cfg(not(target_os = "macos"))]
     let init_tier_lbl = initial_engine.ui_model_label().to_string();
+    #[cfg(not(target_os = "macos"))]
     let init_lang_lbl = initial_engine.ui_lang_label().to_string();
+
+    #[cfg(target_os = "macos")]
+    let mac_init_engine: Option<Arc<SttEngine>> = if is_smoke || SttEngine::is_default_ready(saved_model) {
+        match SttEngine::load_preferred(saved_model, saved_lang) {
+            Ok(eng) => Some(Arc::new(eng)),
+            Err(e) => {
+                eprintln!("Initial engine load deferred to background: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    #[cfg(target_os = "macos")]
+    let init_tier_lbl = mac_init_engine
+        .as_ref()
+        .map(|e| e.ui_model_label().to_string())
+        .unwrap_or_else(|| "Setting up…".to_string());
+    #[cfg(target_os = "macos")]
+    let init_lang_lbl = mac_init_engine
+        .as_ref()
+        .map(|e| e.ui_lang_label().to_string())
+        .unwrap_or_else(|| "Auto".to_string());
 
     let saved_mic = history::load_mic_pref();
     let saved_sens = history::load_mic_gain_pref()
         .map(|s| MicSensitivity::from_pref(&s))
         .unwrap_or(MicSensitivity::Auto);
+    #[cfg(not(target_os = "macos"))]
     let mut recorder = AudioRecorder::new(saved_mic.as_deref(), saved_sens)
         .expect("Failed to initialize audio recorder");
+    #[cfg(not(target_os = "macos"))]
     let init_mic_lbl = recorder.short_mic_label();
+    #[cfg(not(target_os = "macos"))]
     let init_sens_lbl = recorder.sensitivity().label().to_string();
+    #[cfg(target_os = "macos")]
+    let mut recorder: Option<AudioRecorder> = AudioRecorder::new(saved_mic.as_deref(), saved_sens).ok();
 
     let tts = Arc::new(TtsEngine::new());
     let mut history = HistoryStore::load();
@@ -514,11 +556,19 @@ fn main() {
                 ),
             );
         }
+        #[cfg(not(target_os = "macos"))]
         initial_engine.shutdown_gpu();
+        #[cfg(target_os = "macos")]
+        if let Some(ref eng) = mac_init_engine {
+            eng.shutdown_gpu();
+        }
         return;
     }
 
+    #[cfg(not(target_os = "macos"))]
     let engine_slot = Arc::new(Mutex::new(initial_engine));
+    #[cfg(target_os = "macos")]
+    let engine_slot: Arc<Mutex<Option<Arc<SttEngine>>>> = Arc::new(Mutex::new(mac_init_engine));
     let exit_engine_slot = Arc::clone(&engine_slot);
     let model_switching = Arc::new(AtomicBool::new(false));
     let is_recording = Arc::new(AtomicBool::new(false));
@@ -622,6 +672,8 @@ fn main() {
         .ok();
 
     let (ev_tx, ev_rx) = mpsc::channel::<AppEvent>();
+    #[cfg(target_os = "macos")]
+    let mut mac_bg_started = false;
     let menu_rx = MenuEvent::receiver();
     let tray_click_rx = TrayIconEvent::receiver();
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
@@ -643,13 +695,41 @@ fn main() {
                 &history.total_words_formatted(),
                 &history.time_saved_short(),
             );
+            let ready = engine_slot.lock().ok().and_then(|g| g.clone()).is_some();
+            if !ready {
+                mac_ui::set_status("Setting up… please wait", 2);
+                if !mac_bg_started {
+                    mac_bg_started = true;
+                    let tx = ev_tx.clone();
+                    thread::spawn(move || {
+                        match SttEngine::load_preferred(saved_model, saved_lang) {
+                            Ok(eng) => {
+                                let _ = tx.send(AppEvent::EngineReady(Arc::new(eng)));
+                            }
+                            Err(e) => {
+                                eprintln!("Background setup error: {e}");
+                                let _ = tx.send(AppEvent::EngineFailed(
+                                    "Setup paused — check internet and reopen AVA".to_string(),
+                                ));
+                            }
+                        }
+                    });
+                }
+            }
             mac_ui::show();
         }
 
         while let Ok(menu_event) = menu_rx.try_recv() {
             if menu_event.id == quit_id {
+                #[cfg(not(target_os = "macos"))]
                 if let Ok(eng) = engine_slot.lock() {
                     eng.shutdown_gpu();
+                }
+                #[cfg(target_os = "macos")]
+                if let Ok(g) = engine_slot.lock() {
+                    if let Some(ref eng) = *g {
+                        eng.shutdown_gpu();
+                    }
                 }
                 elwt.exit();
             } else if menu_event.id == open_id {
@@ -726,26 +806,42 @@ fn main() {
         while let Some(act) = mac_ui::poll_action() {
             match act {
                 mac_ui::MacAction::ToggleDictate => {
+                    let eng_ready = engine_slot.lock().ok().and_then(|g| g.clone());
+                    let Some(eng) = eng_ready else {
+                        mac_ui::set_status("Setting up… please wait", 2);
+                        continue;
+                    };
                     if !is_recording.load(Ordering::SeqCst) {
-                        match recorder.start() {
-                            Ok(()) => {
-                                mac_btn_recording = true;
-                                is_recording.store(true, Ordering::SeqCst);
-                                mac_ui::set_recording(true);
-                                mac_ui::set_status("Listening… click Stop when done", 1);
-                                let _ = ev_tx.send(AppEvent::Tray(TrayState::Recording));
-                            }
-                            Err(e) => {
-                                mac_ui::set_status(&format!("Mic error: {e}"), 5);
+                        if recorder.is_none() {
+                            recorder = AudioRecorder::new(saved_mic.as_deref(), saved_sens).ok();
+                        }
+                        match recorder.as_mut() {
+                            Some(rec) => match rec.start() {
+                                Ok(()) => {
+                                    mac_btn_recording = true;
+                                    is_recording.store(true, Ordering::SeqCst);
+                                    mac_ui::set_recording(true);
+                                    mac_ui::set_status("Listening… click Stop when done", 1);
+                                    let _ = ev_tx.send(AppEvent::Tray(TrayState::Recording));
+                                }
+                                Err(e) => {
+                                    mac_ui::set_status(&format!("Mic error: {e}"), 5);
+                                }
+                            },
+                            None => {
+                                mac_ui::set_status("No microphone detected — connect a mic", 5);
                             }
                         }
                     } else {
                         mac_btn_recording = false;
                         is_recording.store(false, Ordering::SeqCst);
                         mac_ui::set_recording(false);
-                        recorder.stop_capture();
-                        let _ = ev_tx.send(AppEvent::Tray(TrayState::Processing));
-                        spawn_transcribe(recorder.tap(), Arc::clone(&engine_slot), ev_tx.clone());
+                        if let Some(ref mut rec) = recorder {
+                            rec.stop_capture();
+                            let _ = ev_tx.send(AppEvent::Tray(TrayState::Processing));
+                            let eng_wrap = Arc::new(Mutex::new(eng));
+                            spawn_transcribe(rec.tap(), eng_wrap, ev_tx.clone(), false);
+                        }
                     }
                 }
                 mac_ui::MacAction::CopyLast => {
@@ -1130,6 +1226,20 @@ fn main() {
                     }
                     let _ = (m_lbl, l_lbl);
                 }
+                #[cfg(target_os = "macos")]
+                AppEvent::EngineReady(eng) => {
+                    let lbl = eng.ui_model_label().to_string();
+                    if let Ok(mut g) = engine_slot.lock() {
+                        *g = Some(eng);
+                    }
+                    mac_ui::set_model(&lbl, mac_arch_label);
+                    mac_ui::set_status("Ready · Hold ⌥ Option + ⌘ Command", 0);
+                }
+                #[cfg(target_os = "macos")]
+                AppEvent::EngineFailed(msg) => {
+                    mac_ui::set_model("Retry", mac_arch_label);
+                    mac_ui::set_status(&msg, 5);
+                }
                 AppEvent::LiveText(text) => {
                     #[cfg(target_os = "windows")]
                     if let Some(ref w) = window {
@@ -1310,7 +1420,7 @@ fn main() {
                         .tx
                         .send(DictationCmd::Finish(tail_raw, sr, sens, released_at, hf_done));
                 } else {
-                    spawn_transcribe(recorder.tap(), Arc::clone(&engine_slot), ev_tx.clone());
+                    spawn_transcribe(recorder.tap(), Arc::clone(&engine_slot), ev_tx.clone(), true);
                 }
             } else if mic_testing.load(Ordering::SeqCst) {
                 if let Some(ref w) = window {
@@ -1412,26 +1522,46 @@ fn main() {
             let held = is_option_command_held();
             let was_recording = is_recording.load(Ordering::SeqCst);
             if held && !was_recording {
-                match recorder.start() {
-                    Ok(()) => {
-                        mac_btn_recording = false;
-                        is_recording.store(true, Ordering::SeqCst);
-                        mac_ui::set_recording(true);
-                        mac_ui::set_status("Listening locally…", 1);
-                        let _ = ev_tx.send(AppEvent::Tray(TrayState::Recording));
+                let eng_ready = engine_slot.lock().ok().and_then(|g| g.clone());
+                if eng_ready.is_none() {
+                    mac_ui::set_status("Setting up… please wait", 2);
+                } else {
+                    if recorder.is_none() {
+                        recorder = AudioRecorder::new(saved_mic.as_deref(), saved_sens).ok();
                     }
-                    Err(e) => {
-                        mac_ui::set_status(&format!("Mic error: {e}"), 5);
+                    match recorder.as_mut() {
+                        Some(rec) => match rec.start() {
+                            Ok(()) => {
+                                mac_btn_recording = false;
+                                is_recording.store(true, Ordering::SeqCst);
+                                mac_ui::set_recording(true);
+                                mac_ui::set_status("Listening…", 1);
+                                let _ = ev_tx.send(AppEvent::Tray(TrayState::Recording));
+                            }
+                            Err(e) => {
+                                mac_ui::set_status(&format!("Mic error: {e}"), 5);
+                            }
+                        },
+                        None => {
+                            mac_ui::set_status("No microphone detected — connect a mic", 5);
+                        }
                     }
                 }
             } else if was_recording && (held || mac_btn_recording) {
-                mac_ui::set_level(recorder.live_level());
+                if let Some(ref rec) = recorder {
+                    mac_ui::set_level(rec.live_level());
+                }
             } else if !held && was_recording && !mac_btn_recording {
                 is_recording.store(false, Ordering::SeqCst);
                 mac_ui::set_recording(false);
-                recorder.stop_capture();
-                let _ = ev_tx.send(AppEvent::Tray(TrayState::Processing));
-                spawn_transcribe(recorder.tap(), Arc::clone(&engine_slot), ev_tx.clone());
+                if let Some(ref mut rec) = recorder {
+                    rec.stop_capture();
+                    if let Some(eng) = engine_slot.lock().ok().and_then(|g| g.clone()) {
+                        let _ = ev_tx.send(AppEvent::Tray(TrayState::Processing));
+                        let eng_wrap = Arc::new(Mutex::new(eng));
+                        spawn_transcribe(rec.tap(), eng_wrap, ev_tx.clone(), true);
+                    }
+                }
             }
         }
 
@@ -1452,15 +1582,22 @@ fn main() {
                     HotKeyState::Released if is_recording.load(Ordering::SeqCst) => {
                         is_recording.store(false, Ordering::SeqCst);
                         recorder.stop_capture();
-                        spawn_transcribe(recorder.tap(), Arc::clone(&engine_slot), ev_tx.clone());
+                        spawn_transcribe(recorder.tap(), Arc::clone(&engine_slot), ev_tx.clone(), true);
                     }
                     _ => {}
                 }
             }
         }
     });
+    #[cfg(not(target_os = "macos"))]
     if let Ok(eng) = exit_engine_slot.lock() {
         eng.shutdown_gpu();
+    };
+    #[cfg(target_os = "macos")]
+    if let Ok(g) = exit_engine_slot.lock() {
+        if let Some(ref eng) = *g {
+            eng.shutdown_gpu();
+        }
     };
 }
 

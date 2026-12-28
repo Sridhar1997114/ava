@@ -74,7 +74,28 @@ if [ "$ARCH" = "arm64" ]; then
   fi
   HAS_ORT=1
 else
-  echo "[2/5] Intel x86_64 build: skipping ORT 1.32 dylib (uses built-in Whisper CPU engine — zero external dylib needed)."
+  echo "[2/5] Ensuring libonnxruntime.dylib (Intel x86_64, macOS 12+ build of ORT 1.23.2)..."
+  if [ ! -f "$ORT_DYLIB" ]; then
+    ORT_X64_URL="${ORT_X64_URL:-https://github.com/Sridhar1997114/ava/releases/download/ort-deps/ort-1.23.2-osx-x86_64-macos12.tar.gz}"
+    TMP_TGZ="$(mktemp -t ort_x64.XXXXXX.tgz)"
+    if curl -fsSL -o "$TMP_TGZ" "$ORT_X64_URL"; then
+      TMP_EXT="$(mktemp -d)"
+      tar -xzf "$TMP_TGZ" -C "$TMP_EXT"
+      FOUND_DYLIB="$(find "$TMP_EXT" -name "libonnxruntime*.dylib" -type f | head -n 1 || true)"
+      if [ -n "$FOUND_DYLIB" ]; then
+        cp -L "$FOUND_DYLIB" "$ORT_DYLIB"
+      fi
+      rm -rf "$TMP_EXT"
+    fi
+    rm -f "$TMP_TGZ"
+  fi
+  if [ ! -f "$ORT_DYLIB" ]; then
+    echo "ERROR: libonnxruntime.dylib not found for Intel x86_64 (build ort-deps release first)." >&2
+    exit 1
+  fi
+  file "$ORT_DYLIB" || true
+  lipo -archs "$ORT_DYLIB" | grep -q x86_64
+  HAS_ORT=1
 fi
 
 echo "[3/5] Generating ava.icns..."
@@ -113,19 +134,14 @@ build_bundle() {
   fi
 
   if [ "$MODE" = "offline" ]; then
-    if [ "$ARCH" = "arm64" ]; then
-      mkdir -p "$APP_DIR/Contents/Resources/models/parakeet-tdt-0.6b-v3-int8"
-      for f in config.json vocab.txt decoder_joint-model.int8.onnx encoder-model.int8.onnx; do
-        if [ ! -s "$PAR_DIR/$f" ]; then
-          echo "ERROR: Missing Parakeet file $PAR_DIR/$f for offline DMG" >&2
-          exit 1
-        fi
-        cp "$PAR_DIR/$f" "$APP_DIR/Contents/Resources/models/parakeet-tdt-0.6b-v3-int8/$f"
-      done
-    else
-      mkdir -p "$APP_DIR/Contents/Resources/models"
-      cp "$WHISPER_DIR/$WHISPER_MODEL" "$APP_DIR/Contents/Resources/models/$WHISPER_MODEL"
-    fi
+    mkdir -p "$APP_DIR/Contents/Resources/models/parakeet-tdt-0.6b-v3-int8"
+    for f in config.json vocab.txt decoder_joint-model.int8.onnx encoder-model.int8.onnx; do
+      if [ ! -s "$PAR_DIR/$f" ]; then
+        echo "ERROR: Missing Parakeet file $PAR_DIR/$f for offline DMG" >&2
+        exit 1
+      fi
+      cp "$PAR_DIR/$f" "$APP_DIR/Contents/Resources/models/parakeet-tdt-0.6b-v3-int8/$f"
+    done
   fi
 
   if [ -n "${APPLE_CODESIGN_IDENTITY:-}" ]; then
@@ -165,22 +181,15 @@ echo "[4/5] Building Lite DMG (${ARCH})..."
 build_bundle "lite"
 
 if [ "${BUILD_OFFLINE_DMG:-1}" = "1" ]; then
-  if [ "$ARCH" = "arm64" ]; then
-    echo "[5/5] Ensuring Parakeet v3 INT8 files and building Apple Silicon Offline DMG..."
-    mkdir -p "$PAR_DIR"
-    BASE_URL="https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main"
-    for f in config.json vocab.txt decoder_joint-model.int8.onnx encoder-model.int8.onnx; do
-      if [ ! -s "$PAR_DIR/$f" ]; then
-        echo "  Downloading $f..."
-        curl -fSL -o "$PAR_DIR/$f" "$BASE_URL/$f"
-      fi
-    done
-  else
-    echo "[5/5] Ensuring Whisper Base EN model and building Intel Offline DMG..."
-    if [ ! -s "$WHISPER_DIR/$WHISPER_MODEL" ]; then
-      curl -fSL -o "$WHISPER_DIR/$WHISPER_MODEL" "$WHISPER_URL"
+  echo "[5/5] Ensuring voice engine files and building Offline DMG (${ARCH})..."
+  mkdir -p "$PAR_DIR"
+  BASE_URL="https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main"
+  for f in config.json vocab.txt decoder_joint-model.int8.onnx encoder-model.int8.onnx; do
+    if [ ! -s "$PAR_DIR/$f" ]; then
+      echo "  Downloading $f..."
+      curl -fSL -o "$PAR_DIR/$f" "$BASE_URL/$f"
     fi
-  fi
+  done
   build_bundle "offline"
 else
   echo "[5/5] Skipping Offline DMG (BUILD_OFFLINE_DMG=0)."

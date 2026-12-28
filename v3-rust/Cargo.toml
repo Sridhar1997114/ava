@@ -9,7 +9,7 @@ name = "ava"
 path = "src/main.rs"
 
 [dependencies]
-parakeet-rs = { version = "0.5", default-features = false, features = ["load-dynamic", "api-28"] }
+parakeet-rs = { version = "0.5", default-features = false, features = ["load-dynamic"] }
 whisper-rs = "0.16"
 cpal = "0.15"
 tray-icon = "0.19"
