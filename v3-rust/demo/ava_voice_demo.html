@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AVA Voice-Reactive Logo Demo — 90-110% + Subtle Emotions</title>
+  <style>
+    :root {
+      --bg: #08090c;
+      --surface: #0f1016;
+      --surface-2: #151720;
+      --border: rgba(255, 255, 255, 0.10);
+      --ink: #ffffff;
+      --muted: #9aa3b8;
+      --blue: #2264e5;
+      --violet: #6b25d6;
+      --violet-soft: #a78bfa;
+    }
+
+    html[data-theme="light"] {
+      --bg: #ffffff;
+      --surface: #f8f9fc;
+      --surface-2: #eff2f8;
+      --border: rgba(10, 12, 16, 0.12);
+      --ink: #0a0c10;
+      --muted: #5a6375;
+      --violet-soft: #6b25d6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(620px circle at 15% 12%, rgba(34, 100, 229, 0.14), transparent 65%),
+        radial-gradient(520px circle at 85% 88%, rgba(107, 37, 214, 0.12), transparent 65%),
+        var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+      display: flex;
+      justify-content: center;
+      padding: 26px 18px 40px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand p { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+
+    .controls-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .tabs {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: transparent;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    button:hover { color: var(--ink); }
+    button.active { background: linear-gradient(135deg, var(--blue), var(--violet)); color: #ffffff; }
+    button.outline { background: var(--surface); border-color: var(--border); color: var(--ink); }
+    button.outline:hover { border-color: var(--blue); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card.featured {
+      border-color: rgba(34, 100, 229, 0.55);
+      box-shadow: 0 0 0 1px rgba(107, 37, 214, 0.22) inset;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .card-title { font-size: 14px; font-weight: 700; }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(107, 37, 214, 0.45);
+      background: rgba(107, 37, 214, 0.14);
+      color: var(--violet-soft);
+    }
+
+    .badge.blue {
+      border-color: rgba(34, 100, 229, 0.45);
+      background: rgba(34, 100, 229, 0.14);
+      color: var(--ink);
+    }
+
+    .stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 158px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .metrics {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .metrics strong { color: var(--ink); }
+
+    .hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 6px 0 2px;
+    }
+
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      height: 44px;
+      padding: 0 18px 0 12px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1.5px solid var(--blue);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .hud-pill.caption { min-width: 318px; justify-content: flex-start; }
+
+    .hud-caption-txt {
+      color: var(--ink);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 244px;
+    }
+
+    .sliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    @media (max-width: 640px) { .sliders { grid-template-columns: 1fr; } }
+
+    .slider-box { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+    .slider-top { display: flex; justify-content: space-between; font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--violet); cursor: pointer; }
+    .note { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="brand">
+        <svg viewBox="0 0 128 128" width="38" height="38" fill="none" aria-hidden="true">
+          <polygon points="6.00,86.52 32.00,41.48 58.00,86.52" fill="#2264E5"/>
+          <polygon points="38.00,41.48 64.00,86.52 90.00,41.48" fill="#6B25D6"/>
+          <polygon points="70.00,86.52 96.00,41.48 122.00,86.52" fill="#2264E5"/>
+        </svg>
+        <div>
+          <h1>AVA Subtle Living Emotions (90%–110%)</h1>
+          <p>Frozen 90–110% (100% Idle) · #2264E5 &amp; #6B25D6 · Pure Black &amp; White · Subtle Life</p>
+        </div>
+      </div>
+
+      <div class="controls-top">
+        <div class="tabs" id="mode-tabs">
+          <button type="button" data-mode="sim" class="active">Simulated Voice</button>
+          <button type="button" data-mode="idle">Idle (100%)</button>
+          <button type="button" data-mode="mic">Live Mic</button>
+          <button type="button" data-mode="manual">Sliders</button>
+        </div>
+        <button type="button" id="theme-btn" class="outline">Light Mode</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="tabs" id="emo-tabs">
+          <button type="button" data-emo="auto" class="active">Auto (Breathe + Delight)</button>
+          <button type="button" data-emo="happy">1 · Happy / Warm</button>
+          <button type="button" data-emo="calm">2 · Calm / Focused</button>
+        </div>
+        <div class="tabs" id="range-tabs">
+          <button type="button" data-min="0.90" data-max="1.10" class="active">90% – 110%</button>
+          <button type="button" data-min="0.80" data-max="1.20">80% – 120%</button>
+        </div>
+      </div>
+
+      <div class="sliders">
+        <div class="slider-box">
+          <div class="slider-top"><span style="color:#2264E5">Left A (Low Pitch)</span><span id="val-low">0%</span></div>
+          <input type="range" id="sl-low" min="0" max="1" step="0.01" value="0.35" />
+        </div>
+        <div class="slider-box">
+          <div class="slider-top"><span style="color:#a78bfa">Center V (Core Speech)</span><span id="val-mid">0%</span></div>
+          <input type="range" id="sl-mid" min="0" max="1" step="0.01" value="0.72" />
+        </div>
+        <div class="slider-box">
+          <div class="slider-top"><span style="color:#2264E5">Right A (Consonants)</span><span id="val-high">0%</span></div>
+          <input type="range" id="sl-high" min="0" max="1" step="0.01" value="0.44" />
+        </div>
+      </div>
+      <div id="mic-status" class="note">Compare both subtle styles below: <strong>Micro-Emoji</strong> (ultra-subtle translucent arcs &amp; rare blinks inside A) vs <strong>Pure Triangles</strong> (emotion solely from lean, breath, blink &amp; sparkle).</div>
+    </div>
+
+    <div class="grid">
+      <!-- Style 1: Subtle Micro-Emoji Arcs inside AVA -->
+      <div class="card featured">
+        <div class="card-head">
+          <span class="card-title">Style A: Micro-Emoji Cue (Very Subtle)</span>
+          <span class="badge" id="lbl-emo-a">HAPPY · ◠ ◠</span>
+        </div>
+        <div class="stage">
+          <svg viewBox="-24 -22 230 154" width="228" aria-label="AVA Subtle Micro-Emoji">
+            <g id="a-left">
+              <polygon points="10,86 46,24 82,86" fill="#2264E5" />
+              <path id="a-eye-l" d="M 39,65 Q 46,60 53,65" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" opacity="0.62" />
+            </g>
+            <g id="a-mid">
+              <polygon points="55,24 127,24 91,86" fill="#6B25D6" />
+            </g>
+            <g id="a-right">
+              <polygon points="100,86 136,24 172,86" fill="#2264E5" />
+              <path id="a-eye-r" d="M 129,65 Q 136,60 143,65" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" opacity="0.62" />
+            </g>
+            <!-- Subtle delight sparkle on Happy peak -->
+            <path id="a-spark" d="M 91,6 L 93,12 L 99,14 L 93,16 L 91,22 L 89,16 L 83,14 L 89,12 Z" fill="#A78BFA" opacity="0" />
+          </svg>
+        </div>
+        <div class="metrics">
+          <span>Scale: <strong id="a-scales">100% · 100% · 100%</strong></span>
+          <span>Posture: <strong id="a-posture">Warm Attentive</strong></span>
+        </div>
+        <p class="note">Soft translucent white curves (<code>◠ ◠</code> Happy, <code>— —</code> Calm/Blink) inside the blue <code>A</code> triangles + subtle inward lean &amp; rare eye blink.</p>
+      </div>
+
+      <!-- Style 2: Pure Unadorned Triangles + Kinetic Emotion -->
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Style B: Pure Triangle Emotion (Zero Face)</span>
+          <span class="badge blue" id="lbl-emo-b">PURE GEOMETRY</span>
+        </div>
+        <div class="stage">
+          <svg viewBox="-24 -22 230 154" width="228" aria-label="AVA Pure Kinetic Emotion">
+            <g id="b-left"><polygon points="10,86 46,24 82,86" fill="#2264E5" /></g>
+            <g id="b-mid"><polygon points="55,24 127,24 91,86" fill="#6B25D6" /></g>
+            <g id="b-right"><polygon points="100,86 136,24 172,86" fill="#2264E5" /></g>
+            <path id="b-spark" d="M 91,6 L 93,12 L 99,14 L 93,16 L 91,22 L 89,16 L 83,14 L 89,12 Z" fill="#A78BFA" opacity="0" />
+          </svg>
+        </div>
+        <div class="metrics">
+          <span>Scale: <strong id="b-scales">100% · 100% · 100%</strong></span>
+          <span>Motion: <strong id="b-posture">Breathe + Tilt</strong></span>
+        </div>
+        <p class="note">No eyes or lines at all — conveys Happy vs Calm purely through subtle inward lean (<code>±3°</code>), gentle chest breathing, rare triangle blink, and sparkle.</p>
+      </div>
+    </div>
+
+    <!-- Floating HUD Live Pill Compare -->
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Floating HUD Size Check (Actual Pill Scale)</span>
+        <div class="tabs">
+          <button type="button" id="cheer-btn" class="outline">Trigger Done Cheer ✦</button>
+        </div>
+      </div>
+      <div class="hud-row">
+        <div class="hud-pill">
+          <svg viewBox="-24 -22 230 154" width="52" height="35" aria-hidden="true">
+            <g id="hud-a-l">
+              <polygon points="10,86 46,24 82,86" fill="#2264E5" />
+              <path id="hud-eye-l" d="M 39,65 Q 46,60 53,65" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.62" />
+            </g>
+            <g id="hud-a-m"><polygon points="55,24 127,24 91,86" fill="#6B25D6" /></g>
+            <g id="hud-a-r">
+              <polygon points="100,86 136,24 172,86" fill="#2264E5" />
+              <path id="hud-eye-r" d="M 129,65 Q 136,60 143,65" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.62" />
+            </g>
+            <path id="hud-spark" d="M 91,6 L 93,12 L 99,14 L 93,16 L 91,22 L 89,16 L 83,14 L 89,12 Z" fill="#A78BFA" opacity="0" />
+          </svg>
+          <span id="hud-state-lbl">Listening</span>
+        </div>
+
+        <div class="hud-pill caption">
+          <svg viewBox="-24 -22 230 154" width="46" height="31" aria-hidden="true">
+            <g id="hud-b-l"><polygon points="10,86 46,24 82,86" fill="#2264E5" /></g>
+            <g id="hud-b-m"><polygon points="55,24 127,24 91,86" fill="#6B25D6" /></g>
+            <g id="hud-b-r"><polygon points="100,86 136,24 172,86" fill="#2264E5" /></g>
+          </svg>
+          <span class="hud-caption-txt" id="hud-caption">Style B (pure triangles) alongside live text...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const nodesA = [
+      { el: document.getElementById('a-left'),  cx: 46,  cy: 65.33 },
+      { el: document.getElementById('a-mid'),   cx: 91,  cy: 44.67 },
+      { el: document.getElementById('a-right'), cx: 136, cy: 65.33 },
+    ];
+    const nodesB = [
+      { el: document.getElementById('b-left'),  cx: 46,  cy: 65.33 },
+      { el: document.getElementById('b-mid'),   cx: 91,  cy: 44.67 },
+      { el: document.getElementById('b-right'), cx: 136, cy: 65.33 },
+    ];
+    const hudA = [
+      { el: document.getElementById('hud-a-l'), cx: 46,  cy: 65.33 },
+      { el: document.getElementById('hud-a-m'), cx: 91,  cy: 44.67 },
+      { el: document.getElementById('hud-a-r'), cx: 136, cy: 65.33 },
+    ];
+    const hudB = [
+      { el: document.getElementById('hud-b-l'), cx: 46,  cy: 65.33 },
+      { el: document.getElementById('hud-b-m'), cx: 91,  cy: 44.67 },
+      { el: document.getElementById('hud-b-r'), cx: 136, cy: 65.33 },
+    ];
+
+    const eyePaths = [
+      document.getElementById('a-eye-l'),
+      document.getElementById('a-eye-r'),
+      document.getElementById('hud-eye-l'),
+      document.getElementById('hud-eye-r'),
+    ];
+    const sparks = [
+      document.getElementById('a-spark'),
+      document.getElementById('b-spark'),
+      document.getElementById('hud-spark'),
+    ];
+
+    const springs = [{ v: 0.5, vel: 0 }, { v: 0.5, vel: 0 }, { v: 0.5, vel: 0 }];
+    let scaleMin = 0.90;
+    let scaleMax = 1.10;
+    let mode = 'sim';
+    let emoMode = 'auto';
+    let cheerUntil = 0;
+    let manualVals = [0.35, 0.72, 0.44];
+    let micStream = null, audioCtx = null, analyser = null, freqData = null;
+
+    const slLow = document.getElementById('sl-low');
+    const slMid = document.getElementById('sl-mid');
+    const slHigh = document.getElementById('sl-high');
+    const valLow = document.getElementById('val-low');
+    const valMid = document.getElementById('val-mid');
+    const valHigh = document.getElementById('val-high');
+
+    function setSliderUI(vals) {
+      slLow.value = vals[0].toFixed(2);
+      slMid.value = vals[1].toFixed(2);
+      slHigh.value = vals[2].toFixed(2);
+      valLow.textContent = Math.round(vals[0] * 100) + '%';
+      valMid.textContent = Math.round(vals[1] * 100) + '%';
+      valHigh.textContent = Math.round(vals[2] * 100) + '%';
+    }
+
+    function applyTransforms(nodes, scales, gaps, lifts, tilts) {
+      nodes.forEach((n, i) => {
+        const rot = tilts ? ` rotate(${tilts[i].toFixed(2)})` : '';
+        n.el.setAttribute(
+          'transform',
+          `translate(${(n.cx + gaps[i]).toFixed(3)},${(n.cy + lifts[i]).toFixed(3)})${rot} scale(${scales[i].toFixed(4)}) translate(${-n.cx},${-n.cy})`
+        );
+      });
+    }
+
+    function stopMic() {
+      if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      analyser = null; freqData = null;
+    }
+
+    async function startMic() {
+      stopMic();
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 512;
+        analyser.smoothingTimeConstant = 0.55;
+        src.connect(analyser);
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+      } catch (err) {
+        mode = 'sim';
+        document.querySelectorAll('#mode-tabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === 'sim'));
+        document.getElementById('mic-status').textContent = 'Mic unavailable (' + err.message + '). Reverted to Simulated Voice.';
+      }
+    }
+
+    function sampleMicBands() {
+      if (!analyser || !freqData) return [0, 0, 0];
+      analyser.getByteFrequencyData(freqData);
+      const binHz = audioCtx.sampleRate / analyser.fftSize;
+      let sL = 0, cL = 0, sM = 0, cM = 0, sH = 0, cH = 0;
+      for (let i = 1; i < freqData.length; i++) {
+        const hz = i * binHz, mag = freqData[i] / 255;
+        if (hz <= 360) { sL += mag; cL++; }
+        else if (hz <= 2200) { sM += mag; cM++; }
+        else if (hz <= 7000) { sH += mag; cH++; }
+      }
+      return [
+        Math.min(1, Math.pow((sL / Math.max(1, cL)) * 1.65, 0.75)),
+        Math.min(1, Math.pow((sM / Math.max(1, cM)) * 1.95, 0.75)),
+        Math.min(1, Math.pow((sH / Math.max(1, cH)) * 2.45, 0.75)),
+      ];
+    }
+
+    let startTs = performance.now();
+    function tick(now) {
+      const t = (now - startTs) / 1000;
+      const cheering = now < cheerUntil;
+      const activeEmotion = emoMode === 'auto'
+        ? (cheering ? 'happy' : ((Math.floor(t / 4.5) % 2 === 0) ? 'happy' : 'calm'))
+        : emoMode;
+
+      // Subtle living micro-events: rare 160ms natural blink every ~4.6s
+      const blinkCycle = t % 4.6;
+      const blinkAmt = (blinkCycle > 4.42) ? Math.sin(((blinkCycle - 4.42) / 0.18) * Math.PI) : 0;
+
+      let targets;
+      if (cheering) {
+        const p = 1 - (cheerUntil - now) / 750;
+        const hop = Math.sin(p * Math.PI);
+        targets = [0.5 + hop * 0.45, 0.5 + hop * 0.50, 0.5 + hop * 0.45];
+      } else if (mode === 'idle') {
+        // Subtle serene 4s breathing wave centered strictly around 100% (0.50)
+        const breath = Math.sin(t * 1.6) * 0.06;
+        targets = [0.5 + breath - blinkAmt * 0.25, 0.5 + breath * 0.8, 0.5 + breath - blinkAmt * 0.25];
+      } else if (mode === 'mic' && analyser) {
+        targets = sampleMicBands();
+        setSliderUI(targets);
+      } else if (mode === 'manual') {
+        targets = manualVals;
+      } else {
+        const phrase = Math.max(0, Math.sin(t * 1.45) * 0.55 + Math.sin(t * 3.1) * 0.45);
+        targets = [
+          Math.min(1, Math.max(0.05, phrase * (0.45 + 0.55 * (Math.sin(t * 5.2) * 0.5 + 0.5)))),
+          Math.min(1, Math.max(0.05, phrase * (0.35 + 0.65 * (Math.sin(t * 7.4 + 0.9) * 0.5 + 0.5)))),
+          Math.min(1, Math.max(0.04, phrase * (0.25 + 0.75 * Math.pow(Math.sin(t * 11.3 + 2.1) * 0.5 + 0.5, 1.6)))),
+        ];
+        setSliderUI(targets);
+      }
+
+      const span = scaleMax - scaleMin;
+      const scales = [1, 1, 1];
+      for (let i = 0; i < 3; i++) {
+        const s = springs[i];
+        s.vel = (s.vel + (targets[i] - s.v) * 0.24) * 0.72;
+        s.v = Math.max(0, Math.min(1.05, s.v + s.vel));
+        scales[i] = scaleMin + Math.min(1, s.v) * span;
+      }
+
+      const gapMag = mode === 'idle' && !cheering ? 0 : springs[1].v * 4.2;
+      const gaps = [-gapMag, 0, gapMag];
+
+      // Subtle emotional posture differentiation (very subtle, max +-2.5px lift, max +-2.8deg tilt)
+      const isHappy = activeEmotion === 'happy';
+      const lifts = isHappy
+        ? [-springs[0].v * 2.4, springs[1].v * 1.5, -springs[2].v * 2.4]
+        : [Math.sin(t * 1.8) * 0.8, -Math.sin(t * 1.8) * 0.6, Math.sin(t * 1.8) * 0.8];
+
+      const tiltBase = isHappy ? -2.6 * springs[1].v : 1.4;
+      const tilts = [tiltBase, 0, -tiltBase];
+
+      applyTransforms(nodesA, scales, gaps, lifts, tilts);
+      applyTransforms(nodesB, scales, gaps, lifts, tilts);
+      applyTransforms(hudA, scales, gaps, lifts, tilts);
+      applyTransforms(hudB, scales, gaps, lifts, tilts);
+
+      // Update Micro-Emoji subtle curves inside blue A's:
+      // Happy: gentle upward curve Q cx,(65 - 5*(1-blink)) -> Happy arc -> Flat on blink
+      // Calm: soft relaxed flat curve or slight downward serene curve
+      const curveLift = isHappy ? (5.2 * (1 - blinkAmt * 0.92)) : (-1.6 * (1 - blinkAmt));
+      const dLeft = `M 39,65.5 Q 46,${(65.5 - curveLift).toFixed(2)} 53,65.5`;
+      const dRight = `M 129,65.5 Q 136,${(65.5 - curveLift).toFixed(2)} 143,65.5`;
+      eyePaths[0].setAttribute('d', dLeft);
+      eyePaths[2].setAttribute('d', dLeft);
+      eyePaths[1].setAttribute('d', dRight);
+      eyePaths[3].setAttribute('d', dRight);
+      const eyeOp = isHappy ? 0.68 : 0.48;
+      eyePaths.forEach(p => p.setAttribute('opacity', eyeOp.toFixed(2)));
+
+      // Tiny delight sparkle on cheer / happy peak
+      const sparkOp = cheering
+        ? Math.sin((1 - (cheerUntil - now) / 750) * Math.PI) * 0.92
+        : (isHappy && springs[1].v > 0.86 ? (springs[1].v - 0.86) * 4.5 : 0);
+      sparks.forEach(sp => {
+        sp.setAttribute('opacity', Math.min(0.95, Math.max(0, sparkOp)).toFixed(2));
+        sp.setAttribute('transform', `translate(91,14) scale(${(0.75 + sparkOp * 0.35).toFixed(2)}) translate(-91,-14)`);
+      });
+
+      document.getElementById('a-scales').textContent = scales.map(x => Math.round(x * 100) + '%').join(' · ');
+      document.getElementById('b-scales').textContent = scales.map(x => Math.round(x * 100) + '%').join(' · ');
+      document.getElementById('lbl-emo-a').textContent = isHappy ? 'HAPPY · ◠ ◠' : 'CALM · — —';
+      document.getElementById('a-posture').textContent = cheering ? 'Delight Cheer ✦' : (isHappy ? 'Warm & Engaged' : 'Calm & Focused');
+      document.getElementById('b-posture').textContent = cheering ? 'Happy Hop ✦' : (isHappy ? 'Attentive Lean' : 'Serene Breath');
+      document.getElementById('hud-state-lbl').textContent = cheering ? 'Pasted ✦' : (mode === 'idle' ? 'Ready' : (isHappy ? 'Listening' : 'Thinking'));
+
+      requestAnimationFrame(tick);
+    }
+
+    document.getElementById('theme-btn').addEventListener('click', (e) => {
+      const html = document.documentElement;
+      const isDark = html.getAttribute('data-theme') === 'dark';
+      html.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      e.target.textContent = isDark ? 'Dark Mode' : 'Light Mode';
+    });
+
+    document.getElementById('cheer-btn').addEventListener('click', () => {
+      cheerUntil = performance.now() + 750;
+    });
+
+    document.querySelectorAll('#emo-tabs button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#emo-tabs button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        emoMode = btn.dataset.emo;
+      });
+    });
+
+    document.querySelectorAll('#mode-tabs button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#mode-tabs button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        mode = btn.dataset.mode;
+        if (mode === 'mic') startMic(); else stopMic();
+      });
+    });
+
+    document.querySelectorAll('#range-tabs button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#range-tabs button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        scaleMin = parseFloat(btn.dataset.min);
+        scaleMax = parseFloat(btn.dataset.max);
+      });
+    });
+
+    [slLow, slMid, slHigh].forEach((sl, idx) => {
+      sl.addEventListener('input', () => {
+        mode = 'manual';
+        stopMic();
+        document.querySelectorAll('#mode-tabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === 'manual'));
+        manualVals[idx] = parseFloat(sl.value);
+        setSliderUI(manualVals);
+      });
+    });
+
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

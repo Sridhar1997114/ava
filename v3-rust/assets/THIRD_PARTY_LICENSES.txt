@@ -1,0 +1,33 @@
+AVA - AGNAA™ Voice Agent (https://agnaa.in)
+Copyright © 2026 AGNAA™ / AGNAA FOUNDATION. All rights reserved.
+AGNAA™ and AVA™ are trademarks of AGNAA FOUNDATION.
+
+Third-Party Open-Source Software & Model Notices
+========================================================================
+
+1. NVIDIA Parakeet TDT 0.6B v3 (Speech-to-Text Model Weights)
+   Source: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+   ONNX Quantization (INT8): https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
+   License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+   https://creativecommons.org/licenses/by/4.0/
+   Notice: Model weights powered by NVIDIA Parakeet TDT 0.6B v3,
+   packaged/quantized to INT8 ONNX for offline CPU inference.
+
+2. parakeet-rs
+   Source: https://github.com/altunenes/parakeet-rs
+   License: MIT OR Apache-2.0
+
+3. Microsoft ONNX Runtime
+   Source: https://github.com/microsoft/onnxruntime
+   License: MIT License
+
+4. OpenAI Whisper / whisper.cpp / whisper-rs
+   Sources:
+   - https://github.com/openai/whisper (MIT License)
+   - https://github.com/ggerganov/whisper.cpp (MIT License)
+   - https://github.com/tazz4843/whisper-rs (Unlicense / MIT)
+
+5. Rust Ecosystem Dependencies
+   Includes cpal, winit, tray-icon, arboard, enigo, ureq, directories,
+   flate2, tokenizers, realfft, ndarray, ort, and windows-sys under their
+   respective Apache-2.0 / MIT / BSD licenses.

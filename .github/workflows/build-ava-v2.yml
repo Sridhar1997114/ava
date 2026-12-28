@@ -1,0 +1,127 @@
+name: Build & Release AVA v2 (Windows + macOS Parakeet)
+
+on:
+  push:
+    tags:
+      - 'ava-v2*'
+      - 'v2*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish GitHub Release'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  PARAKEET_URL: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main
+  ORT_VERSION: 1.32.0
+
+jobs:
+  build-windows:
+    name: Build Windows (Web Setup + Offline Setup)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (GNU toolchain for v3-rust)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable-x86_64-pc-windows-gnu
+
+      - name: Ensure LLVM-MinGW on PATH
+        shell: pwsh
+        run: |
+          if (-not (Get-Command x86_64-w64-mingw32-clang -ErrorAction SilentlyContinue)) {
+            winget install --id MartinStorsjo.LLVM-MinGW.UCRT --exact --silent --accept-package-agreements --accept-source-agreements
+          }
+          $hit = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\MartinStorsjo.LLVM-MinGW*\*\bin" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($hit) { echo $hit.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+
+      - name: Download ONNX Runtime & Parakeet INT8
+        shell: pwsh
+        run: |
+          $ortDir = "v3-rust\assets\ort"
+          $parDir = "v3-rust\assets\parakeet-tdt-0.6b-v3-int8"
+          New-Item -ItemType Directory -Force -Path $ortDir, $parDir | Out-Null
+
+          $ortZip = "$env:RUNNER_TEMP\ort-win-x64.zip"
+          Invoke-WebRequest -Uri "https://github.com/microsoft/onnxruntime/releases/download/v$env:ORT_VERSION/onnxruntime-win-x64-$env:ORT_VERSION.zip" -OutFile $ortZip
+          $ortExt = "$env:RUNNER_TEMP\ort-ext"
+          Expand-Archive -Path $ortZip -DestinationPath $ortExt -Force
+          Get-ChildItem -Path $ortExt -Recurse -Include onnxruntime.dll, onnxruntime_providers_shared.dll | ForEach-Object {
+            Copy-Item $_.FullName -Destination (Join-Path $ortDir $_.Name) -Force
+          }
+
+          foreach ($f in @("config.json", "vocab.txt", "decoder_joint-model.int8.onnx", "encoder-model.int8.onnx")) {
+            $dest = Join-Path $parDir $f
+            if (-not (Test-Path $dest)) {
+              Invoke-WebRequest -Uri "$env:PARAKEET_URL/$f" -OutFile $dest
+            }
+          }
+
+      - name: Build ava.exe, AVA-Web-Setup.exe & AVA-Setup.exe
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path v3-rust\Cargo.toml
+          cargo build --release --manifest-path v3-rust\setup\Cargo.toml
+          cargo build --release --bin pack_overlay --manifest-path v3-rust\setup\Cargo.toml
+
+          New-Item -ItemType Directory -Force -Path "dist\windows" | Out-Null
+          $base = "v3-rust\setup\target\release\AVA-Setup.exe"
+          $pack = "v3-rust\setup\target\release\pack_overlay.exe"
+          & $pack --ort-only $base "dist\windows\AVA-Web-Setup.exe" "v3-rust\assets\ort"
+          & $pack $base "dist\windows\AVA-Setup.exe" "v3-rust\assets\ort" "v3-rust\assets\parakeet-tdt-0.6b-v3-int8"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AVA-Windows-Installers
+          path: dist/windows/*.exe
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS (Lite DMG + Offline DMG)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - name: Ensure CMake for whisper-rs-sys
+        run: command -v cmake >/dev/null 2>&1 || brew install cmake
+
+      - name: Build macOS App & DMGs
+        run: |
+          chmod +x v3-rust/scripts/build_macos_dmg.sh
+          ./v3-rust/scripts/build_macos_dmg.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AVA-macOS-Installers
+          path: v3-rust/dist/macos/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.publish_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect Release Assets
+        run: |
+          mkdir -p release_files
+          find artifacts -type f \( -name "*.exe" -o -name "*.dmg" \) -exec cp {} release_files/ \;
+          ls -lh release_files/
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name || 'ava-v2.0.0' }}
+          name: AVA v2.0 — 100% Private Local Voice AI (Windows & macOS)
+          files: release_files/*

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>in.agnaa.ava</string>
+    <key>CFBundleName</key>
+    <string>AVA</string>
+    <key>CFBundleDisplayName</key>
+    <string>AVA - AGNAA Voice Agent</string>
+    <key>CFBundleVersion</key>
+    <string>2.0.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>2.0.0</string>
+    <key>CFBundleExecutable</key>
+    <string>ava</string>
+    <key>CFBundleIconFile</key>
+    <string>ava.icns</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleSignature</key>
+    <string>????</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>AVA processes your voice 100% locally on your Mac for private speech-to-text dictation.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>AVA uses Apple Events to paste your local transcript at the active cursor.</string>
+    <key>NSAccessibilityUsageDescription</key>
+    <string>AVA requires Accessibility permission for the global Option+Command dictation hotkey and Command+V auto-paste.</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 AGNAA FOUNDATION. All rights reserved.</string>
+</dict>
+</plist>

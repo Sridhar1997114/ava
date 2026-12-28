@@ -1,0 +1,15 @@
+# Build outputs & large downloadable runtime/model binaries
+/target/
+/setup/target/
+/dist/
+/msix/stage/
+/msix/*.msix
+*.exe
+*.rar
+*.dll
+*.dylib
+*.so
+*.onnx
+*.bin
+/assets/cuda/
+/assets/macos/ava.icns
