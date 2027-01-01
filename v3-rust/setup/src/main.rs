@@ -107,6 +107,7 @@ struct InstallOptions {
     autostart: bool,
     hud_enabled: bool,
     isolated: bool,
+    upgrade: bool,
 }
 
 impl Default for InstallOptions {
@@ -118,6 +119,7 @@ impl Default for InstallOptions {
             autostart: false,
             hud_enabled: true,
             isolated: false,
+            upgrade: false,
         }
     }
 }
@@ -230,12 +232,19 @@ fn create_shortcut(
     icon: &Path,
     special_folder: &str,
     filename: &str,
+    only_if_exists: bool,
 ) -> Result<(), String> {
+    let exist_guard = if only_if_exists {
+        "if (-not (Test-Path $lnk)) { exit 0 }; "
+    } else {
+        ""
+    };
     let ps_script = format!(
         "$dir = [Environment]::GetFolderPath('{special_folder}'); \
          if ([string]::IsNullOrWhiteSpace($dir)) {{ exit 1 }}; \
          if (-not (Test-Path $dir)) {{ New-Item -ItemType Directory -Force -Path $dir | Out-Null }}; \
          $lnk = Join-Path $dir '{}'; \
+         {exist_guard}\
          $ws = New-Object -ComObject WScript.Shell; \
          $s = $ws.CreateShortcut($lnk); \
          $s.TargetPath = '{}'; \
@@ -419,13 +428,47 @@ fn ensure_parakeet_installed(
     Ok(())
 }
 
+fn write_if_absent_or_fresh(path: &Path, content: &str, preserve_existing: bool) {
+    if preserve_existing && path.exists() {
+        return;
+    }
+    let _ = fs::write(path, content);
+}
+
+/// Persists setup preferences, preserving pre-existing theme, HUD, and voice-tier choices during `--upgrade`.
+fn apply_install_prefs(app_data: &Path, install_dir: &Path, opts: &InstallOptions) {
+    let _ = fs::create_dir_all(app_data);
+    let _ = fs::write(
+        app_data.join("install_dir.txt"),
+        install_dir.to_string_lossy().as_bytes(),
+    );
+    write_if_absent_or_fresh(
+        &app_data.join("prefs.txt"),
+        if opts.dark_mode { "dark" } else { "light" },
+        opts.upgrade,
+    );
+    write_if_absent_or_fresh(
+        &app_data.join("hud_pref.txt"),
+        if opts.hud_enabled { "1" } else { "0" },
+        opts.upgrade,
+    );
+    write_if_absent_or_fresh(
+        &app_data.join("model_pref_v3.txt"),
+        "parakeet-v3",
+        opts.upgrade,
+    );
+}
+
 fn install_ava(
     opts: &InstallOptions,
     progress: &AtomicU8,
     status_slot: &Mutex<String>,
 ) -> Result<PathBuf, String> {
     progress.store(8, Ordering::Relaxed);
-    set_install_status(status_slot, "Installing...");
+    set_install_status(status_slot, if opts.upgrade { "Updating..." } else { "Installing..." });
+    if opts.upgrade && !opts.isolated {
+        std::thread::sleep(std::time::Duration::from_millis(450));
+    }
     let install_dir = opts.install_dir.clone();
     let models_dir = install_dir.join("models");
 
@@ -471,11 +514,7 @@ fn install_ava(
         .join("ava")
         .join("data");
     if !opts.isolated {
-        let _ = fs::create_dir_all(&app_data);
-        let _ = fs::write(app_data.join("prefs.txt"), if opts.dark_mode { "dark" } else { "light" });
-        let _ = fs::write(app_data.join("hud_pref.txt"), if opts.hud_enabled { "1" } else { "0" });
-        let _ = fs::write(app_data.join("install_dir.txt"), install_dir.to_string_lossy().as_bytes());
-        let _ = fs::write(app_data.join("model_pref_v3.txt"), "parakeet-v3");
+        apply_install_prefs(&app_data, &install_dir, opts);
     }
     extract_overlay_pack(&install_dir, &app_data)?;
     progress.store(26, Ordering::Relaxed);
@@ -483,14 +522,15 @@ fn install_ava(
     progress.store(90, Ordering::Relaxed);
 
     if !opts.isolated {
-        set_install_status(status_slot, "Installing...");
-        if opts.desktop_shortcut {
+        set_install_status(status_slot, if opts.upgrade { "Updating..." } else { "Installing..." });
+        if opts.desktop_shortcut || opts.upgrade {
             let _ = create_shortcut(
                 &exe_path,
                 &install_dir,
                 &ico_path,
                 "DesktopDirectory",
                 "AVA - Agnaa Voice Agent.lnk",
+                opts.upgrade,
             );
         }
         let _ = create_shortcut(
@@ -499,8 +539,9 @@ fn install_ava(
             &ico_path,
             "Programs",
             "AVA - Agnaa Voice Agent.lnk",
+            false,
         );
-        if opts.autostart {
+        if !opts.upgrade && opts.autostart {
             let val = format!("\"{}\"", exe_path.display());
             let _ = Command::new("reg.exe")
                 .args([
@@ -697,12 +738,14 @@ fn main() {
     let silent = env::args().any(|a| a == "--silent");
     let no_launch = env::args().any(|a| a == "--no-launch");
     let isolated = env::args().any(|a| a == "--isolated");
-    if silent || no_launch {
+    let upgrade = env::args().any(|a| a == "--upgrade");
+    if silent || no_launch || upgrade {
         let mut opts = InstallOptions::default();
         if let Some(dir) = parse_cli_dir_arg() {
             opts.install_dir = dir;
         }
         opts.isolated = isolated;
+        opts.upgrade = upgrade;
         let prog = AtomicU8::new(0);
         let status_slot = Mutex::new(String::new());
         match install_ava(&opts, &prog, &status_slot) {
@@ -1385,7 +1428,7 @@ unsafe fn paint_setup_dims(
                 typo.draw_single(gp, f_hero, "Free forever.", rect(info_x, qr_y + sc(36, s), info_w, sc(24, s)), c_argb(pal.ink, 255), 0);
                 typo.draw_single(gp, f_meta, "Optional UPI keeps AVA ad-free.", rect(info_x, qr_y + sc(61, s), info_w, sc(18, s)), c_argb(pal.muted, 255), 0);
                 typo.draw_single(gp, f_pill, "AGNAA FOUNDATION", rect(info_x, qr_y + sc(92, s), info_w, sc(18, s)), c_argb(pal.ink, 255), 0);
-                typo.draw_single(gp, f_meta, "(M SRIDHAR) · Any UPI App", rect(info_x, qr_y + sc(111, s), info_w, sc(16, s)), c_argb(pal.muted, 255), 0);
+                typo.draw_single(gp, f_meta, "Any UPI App · PhonePe · GPay · Paytm", rect(info_x, qr_y + sc(111, s), info_w, sc(16, s)), c_argb(pal.muted, 255), 0);
                 typo.draw_single(gp, f_pill, "8826214348@ybl", rect(info_x, qr_y + sc(136, s), info_w, sc(18, s)), c_argb(pal.blue, 255), 0);
                 typo.draw_single(gp, f_pill, if st.copied_upi { "Copied UPI!" } else { "Copy UPI ID" }, copy_rc, if st.copied_upi { c_argb(pal.violet, 255) } else { c_argb(pal.ink, 255) }, 1);
 
@@ -1523,6 +1566,41 @@ mod tests {
             normalize_chosen_install_dir(Path::new(r"D:\Tools\ava")),
             PathBuf::from(r"D:\Tools\ava")
         );
+    }
+
+    #[test]
+    fn upgrade_preserves_existing_user_prefs() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("ava_setup_upg_{}_{nanos}", std::process::id()));
+        let app_data = root.join("data");
+        let install_dir = root.join("install");
+        fs::create_dir_all(&app_data).unwrap();
+        fs::write(app_data.join("prefs.txt"), "dark").unwrap();
+        fs::write(app_data.join("hud_pref.txt"), "0").unwrap();
+        fs::write(app_data.join("model_pref_v3.txt"), "intl-small").unwrap();
+
+        let opts = InstallOptions {
+            install_dir: install_dir.clone(),
+            dark_mode: false,
+            desktop_shortcut: true,
+            autostart: false,
+            hud_enabled: true,
+            isolated: false,
+            upgrade: true,
+        };
+        apply_install_prefs(&app_data, &install_dir, &opts);
+
+        assert_eq!(fs::read_to_string(app_data.join("prefs.txt")).unwrap(), "dark");
+        assert_eq!(fs::read_to_string(app_data.join("hud_pref.txt")).unwrap(), "0");
+        assert_eq!(fs::read_to_string(app_data.join("model_pref_v3.txt")).unwrap(), "intl-small");
+        assert_eq!(
+            fs::read_to_string(app_data.join("install_dir.txt")).unwrap(),
+            install_dir.to_string_lossy()
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

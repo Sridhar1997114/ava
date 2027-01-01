@@ -1,4 +1,4 @@
-# AVA v2.0 — Microsoft Store (MSIX) Submission Guide
+# AVA v2.0.2 — Microsoft Store (MSIX) Submission Guide
 
 ## Step 1: Register on Microsoft Partner Center (Free)
 1. Open **https://storedeveloper.microsoft.com** (important: always start at this URL for the free onboarding flow).
@@ -20,7 +20,7 @@
    ```powershell
    .\Build-Msix.ps1 -IdentityName "YOUR_IDENTITY_NAME" -PublisherCN "CN=YOUR_PUBLISHER_GUID" -PublisherDisplay "YOUR_PUBLISHER_NAME"
    ```
-3. Output: `AVA_2.0.0.0_x64.msix` (~696 MB, well under Microsoft Store's 25 GB MSIX limit).
+3. Output: `AVA_2.0.2.0_x64.msix` (~466 MB compressed, well under Microsoft Store's 25 GB MSIX limit).
    - Note: You do **NOT** need to buy a code-signing certificate for Store upload — Microsoft automatically signs the `.msix` after certification, removing all Smart App Control warnings.
 
 ## Step 3: Store Listing Copy (Ready to Paste)

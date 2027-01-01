@@ -1,6 +1,6 @@
 [package]
 name = "ava-setup"
-version = "2.0.0"
+version = "2.0.2"
 edition = "2021"
 description = "Installer for AVA - AGNAA™ Voice Agent. Copyright © 2026 AGNAA FOUNDATION."
 

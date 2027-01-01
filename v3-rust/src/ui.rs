@@ -128,6 +128,7 @@ mod imp {
         VerifySupporter(String),
         ClearSupporter,
         PreviewDailyNudge,
+        UpdateAction,
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -163,6 +164,7 @@ mod imp {
         ExportMdBtn,
         OpenJournalBtn,
         ClearBtn,
+        UpdateBtn,
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -204,6 +206,9 @@ mod imp {
         hud_enabled: bool,
         live_preview_enabled: bool,
         autostart_enabled: bool,
+        update_label: String,
+        update_ready: bool,
+        update_store_managed: bool,
         status: String,
         live_text: String,
         visual_state: VisualState,
@@ -408,6 +413,9 @@ mod imp {
                     hud_enabled,
                     live_preview_enabled,
                     autostart_enabled,
+                    update_label: "Check Updates".to_string(),
+                    update_ready: false,
+                    update_store_managed: false,
                     status: "Hold [Ctrl + Win] to dictate  ·  Double-tap hands-free".to_string(),
                     live_text: String::new(),
                     visual_state: VisualState::Idle,
@@ -591,6 +599,20 @@ mod imp {
                 if !self.state_ptr.is_null() {
                     (*self.state_ptr).mic_label = mic_label.to_string();
                     (*self.state_ptr).sens_label = sens_label.to_string();
+                    if IsWindowVisible(self.hwnd) != 0 {
+                        InvalidateRect(self.hwnd, null(), 0);
+                    }
+                }
+            }
+        }
+
+        pub fn set_update_ui(&self, label: &str, ready: bool, store_managed: bool) {
+            unsafe {
+                if !self.state_ptr.is_null() {
+                    let st = &mut *self.state_ptr;
+                    st.update_label = label.to_string();
+                    st.update_ready = ready;
+                    st.update_store_managed = store_managed;
                     if IsWindowVisible(self.hwnd) != 0 {
                         InvalidateRect(self.hwnd, null(), 0);
                     }
@@ -1241,7 +1263,7 @@ mod imp {
         f.typo.draw_single(
             gp,
             f.meta,
-            "AGNAA FOUNDATION (M SRIDHAR)",
+            "AGNAA FOUNDATION",
             rect(rx, org_y + sc(17, s), rw, sc(16, s)),
             c_argb(pal.muted, 255),
             0,
@@ -1591,6 +1613,9 @@ mod imp {
                             }
                             HitId::OpenJournalBtn => {
                                 let _ = st.action_tx.send(UiAction::OpenJournal);
+                            }
+                            HitId::UpdateBtn => {
+                                let _ = st.action_tx.send(UiAction::UpdateAction);
                             }
                             HitId::CopyLastBtn => {
                                 let _ = st.action_tx.send(UiAction::CopyLast);
@@ -2364,9 +2389,9 @@ mod imp {
         let y_sec3 = sens_row_y + sc(44, s);
         let tog_w = sc(40, s);
         let tog_h = sc(22, s);
-        let r1_y = y_sec3 + sc(22, s);
-        let r2_y = r1_y + sc(34, s);
-        let r3_y = r2_y + sc(34, s);
+        let r1_y = y_sec3 + sc(20, s);
+        let r2_y = r1_y + sc(30, s);
+        let r3_y = r2_y + sc(30, s);
         let tog1_rc = rect(inner_x + inner_w - tog_w, r1_y, tog_w, tog_h);
         let tog2_rc = rect(inner_x + inner_w - tog_w, r2_y, tog_w, tog_h);
         let tog3_rc = rect(inner_x + inner_w - tog_w, r3_y, tog_w, tog_h);
@@ -2374,8 +2399,8 @@ mod imp {
         st.hits.push(HitRegion { rect: tog2_rc, id: HitId::HudToggle });
         st.hits.push(HitRegion { rect: tog3_rc, id: HitId::AutostartToggle });
 
-        let y_sec4 = r3_y + sc(40, s);
-        let data_y = y_sec4 + sc(22, s);
+        let y_sec4 = r3_y + sc(37, s);
+        let data_y = y_sec4 + sc(21, s);
         let seg_gap = sc(8, s);
         let d_w = (inner_w - seg_gap * 2) / 3;
         let export_rc = rect(inner_x, data_y, d_w, sc(32, s));
@@ -2385,7 +2410,7 @@ mod imp {
         st.hits.push(HitRegion { rect: copylast_rc, id: HitId::OpenJournalBtn });
         st.hits.push(HitRegion { rect: clear_rc, id: HitId::ClearBtn });
 
-        let sup_y = data_y + sc(46, s);
+        let sup_y = data_y + sc(44, s);
         let upi_w = sc(82, s);
         let scan_w = sc(54, s);
         let upi_rc = rect(inner_x + inner_w - upi_w, sup_y, upi_w, sc(26, s));
@@ -2481,24 +2506,36 @@ mod imp {
         f.typo.draw_single(gp, f.btn, "QR", scan_rc, c_argb(pal.violet, 255), 1);
         f.typo.draw_single(gp, f.btn, if st.copied_upi { "Copied!" } else { "Copy UPI" }, upi_rc, argb(255, 255, 255, 255), 1);
 
-        let fb_y = sup_y + sc(36, s);
+        let fb_y = sup_y + sc(33, s);
         if fb_y + sc(18, s) < panel_y + panel_h {
             let fb_col = state_color(pal, st.visual_state);
             f.typo.draw_single(gp, f.meta, &st.status, rect(inner_x, fb_y, inner_w, sc(18, s)), c_argb(fb_col, 255), 0);
         }
 
-        let about_div_y = fb_y + sc(28, s);
-        if about_div_y + sc(78, s) < panel_y + panel_h {
+        let about_div_y = fb_y + sc(24, s);
+        if about_div_y + sc(70, s) < panel_y + panel_h {
             crate::win_gfx::gp_fill_rect(gp, inner_x as f32, about_div_y as f32, inner_w as f32, 1.0, pal.divider);
-            let det_y = about_div_y + sc(11, s);
+            let det_y = about_div_y + sc(10, s);
             f.typo.draw_single(gp, f.stat_lbl, "DETAILS", rect(inner_x, det_y, inner_w, sc(16, s)), c_argb(pal.violet, 255), 0);
-            let row_y = det_y + sc(24, s);
+            let row_y = det_y + sc(22, s);
+            let upd_w = sc(126, s);
+            let upd_rc = rect(inner_x + inner_w - upd_w, row_y + sc(2, s), upd_w, sc(28, s));
+            if st.update_store_managed {
+                let u_fg = rui_badge_bg(gp, upd_rc, 7.0 * s, pal, RuiBadgeTone::Muted);
+                f.typo.draw_single(gp, f.meta, "Store Managed", upd_rc, u_fg, 1);
+            } else {
+                st.hits.push(HitRegion { rect: upd_rc, id: HitId::UpdateBtn });
+                let u_var = if st.update_ready { RuiBtnVariant::Primary } else { RuiBtnVariant::Outline };
+                rui_button(gp, upd_rc, 7.0 * s, pal, u_var, st.hovered == Some(HitId::UpdateBtn));
+                let u_fg = if st.update_ready { argb(255, 255, 255, 255) } else { c_argb(pal.ink, 255) };
+                f.typo.draw_single(gp, f.btn, &st.update_label, upd_rc, u_fg, 1);
+            }
             let brand_col = c_argb(pal.ink, 255);
             let mw = gp_draw_agnaa_brand_mark(gp, &f.typo, inner_x as f32, row_y as f32, 30.0 * s, brand_col);
             let tx_x = inner_x + mw.round() as i32 + sc(14, s);
-            let tx_w = (inner_w - (tx_x - inner_x)).max(80);
+            let tx_w = (upd_rc.left - sc(10, s) - tx_x).max(80);
             f.typo.draw_single(gp, f.btn, "Designed by AGNAA FOUNDATION", rect(tx_x, row_y - sc(1, s), tx_w, sc(18, s)), brand_col, 0);
-            f.typo.draw_single(gp, f.meta, "AVA v2.0  ·  Copyright © 2026 AGNAA™  ·  agnaa.in", rect(tx_x, row_y + sc(17, s), tx_w, sc(16, s)), c_argb(pal.muted, 255), 0);
+            f.typo.draw_single(gp, f.meta, concat!("AVA v", env!("CARGO_PKG_VERSION"), "  ·  Copyright © 2026 AGNAA™  ·  agnaa.in"), rect(tx_x, row_y + sc(17, s), tx_w, sc(16, s)), c_argb(pal.muted, 255), 0);
         }
     }
 
@@ -2559,7 +2596,7 @@ mod imp {
         let f_org = f.typo.font(17.5 * s, true);
         f.typo.draw_single(gp, f.stat_lbl, "   AVA - AGNAA™ VOICE AGENT", badge_rc, b_fg, 1);
         f.typo.draw_single(gp, f.meta, "PhonePe · GPay · Paytm", rect(inner_x, panel_y + sc(41, s), inner_w, sc(18, s)), c_argb(pal.muted, 255), 1);
-        f.typo.draw_single(gp, f_org, "AGNAA FOUNDATION (M SRIDHAR)", rect(inner_x, name_y, inner_w, sc(22, s)), c_argb(pal.ink, 255), 1);
+        f.typo.draw_single(gp, f_org, "AGNAA FOUNDATION", rect(inner_x, name_y, inner_w, sc(22, s)), c_argb(pal.ink, 255), 1);
         if !f_org.is_null() {
             GdipDeleteFont(f_org);
         }
@@ -2810,6 +2847,9 @@ mod imp {
                     hud_enabled: true,
                     live_preview_enabled: true,
                     autostart_enabled: false,
+                    update_label: "Check Updates".to_string(),
+                    update_ready: false,
+                    update_store_managed: false,
                     status: "Listening live...".to_string(),
                     live_text: "Almost live transcription streaming cleanly in real time...".to_string(),
                     visual_state: VisualState::Recording,
@@ -2995,7 +3035,7 @@ mod imp {
                     typo.draw_single(
                         gp,
                         f_org,
-                        "AGNAA FOUNDATION (M SRIDHAR)",
+                        "AGNAA FOUNDATION",
                         rect(60, 1082, 960, 62),
                         argb(255, 255, 255, 255),
                         1,

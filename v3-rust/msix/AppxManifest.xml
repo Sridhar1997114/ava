@@ -9,14 +9,14 @@
 
   <!-- IMPORTANT: Replace Identity Name and Publisher with exact values from Partner Center -> Product Identity before packing! -->
   <Identity
-    Name="AGNAA.AVAVoiceAgent"
-    Publisher="CN=REPLACE-WITH-PARTNER-CENTER-PUBLISHER-ID"
-    Version="2.0.0.0"
+    Name="AGNAA.AVA-AGNAAVoiceAgent"
+    Publisher="CN=26258AAF-4211-431B-8FCB-F7B66C2A2498"
+    Version="2.0.2.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
     <DisplayName>AVA - AGNAA Voice Agent</DisplayName>
-    <PublisherDisplayName>AGNAA FOUNDATION</PublisherDisplayName>
+    <PublisherDisplayName>AGNAA</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 

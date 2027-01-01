@@ -12,16 +12,10 @@ on:
           - arm64
           - arm64-cross
           - intel
-  push:
-    paths:
-      - '.github/workflows/build-macos-only.yml'
-      - 'v3-rust/scripts/build_macos_dmg.sh'
-      - 'v3-rust/src/main.rs'
-      - 'v3-rust/src/paste.rs'
-      - 'v3-rust/src/stt.rs'
-      - 'v3-rust/src/mac_ui.rs'
-      - 'v3-rust/src/mac_ui.m'
-      - 'v3-rust/build.rs'
+      release_tag:
+        description: "GitHub release tag to upload DMGs to"
+        type: string
+        default: "ava-v2.0.2"
 
 permissions:
   contents: write
@@ -56,14 +50,15 @@ jobs:
           path: v3-rust/dist/macos/*.dmg
           if-no-files-found: error
 
-      - name: Upload Apple Silicon DMGs to Release ava-v2.0
+      - name: Upload Apple Silicon DMGs to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view ava-v2.0 >/dev/null 2>&1; then
-            gh release create ava-v2.0 --title "AVA v2.0 — 100% Private Local Voice AI (Windows & macOS)" --notes "Official AVA v2.0 desktop installers."
+          TAG="${{ github.event.inputs.release_tag || 'ava-v2.0.2' }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "AVA ${TAG} — 100% Private Local Voice AI (Windows & macOS)" --notes "Official AVA desktop installers."
           fi
-          gh release upload ava-v2.0 v3-rust/dist/macos/*.dmg --clobber
+          gh release upload "$TAG" v3-rust/dist/macos/*.dmg --clobber
 
   build-macos-intel:
     name: Build macOS Intel x86_64 (Monterey 12+ · Lite + Offline DMGs)
@@ -94,14 +89,15 @@ jobs:
           path: v3-rust/dist/macos/*.dmg
           if-no-files-found: error
 
-      - name: Upload Intel DMGs to Release ava-v2.0
+      - name: Upload Intel DMGs to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view ava-v2.0 >/dev/null 2>&1; then
-            gh release create ava-v2.0 --title "AVA v2.0 — 100% Private Local Voice AI (Windows & macOS)" --notes "Official AVA v2.0 desktop installers."
+          TAG="${{ github.event.inputs.release_tag || 'ava-v2.0.2' }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "AVA ${TAG} — 100% Private Local Voice AI (Windows & macOS)" --notes "Official AVA desktop installers."
           fi
-          gh release upload ava-v2.0 v3-rust/dist/macos/*.dmg --clobber
+          gh release upload "$TAG" v3-rust/dist/macos/*.dmg --clobber
 
   build-macos-arm64-cross:
     name: Build macOS Apple Silicon (cross on macos-15-intel · Lite + Offline DMGs)
@@ -140,11 +136,12 @@ jobs:
           path: v3-rust/dist/macos/*.dmg
           if-no-files-found: error
 
-      - name: Upload Apple Silicon DMGs to Release ava-v2.0
+      - name: Upload Apple Silicon DMGs to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view ava-v2.0 >/dev/null 2>&1; then
-            gh release create ava-v2.0 --title "AVA v2.0 — 100% Private Local Voice AI (Windows & macOS)" --notes "Official AVA v2.0 desktop installers."
+          TAG="${{ github.event.inputs.release_tag || 'ava-v2.0.2' }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "AVA ${TAG} — 100% Private Local Voice AI (Windows & macOS)" --notes "Official AVA desktop installers."
           fi
-          gh release upload ava-v2.0 v3-rust/dist/macos/*.dmg --clobber
+          gh release upload "$TAG" v3-rust/dist/macos/*.dmg --clobber

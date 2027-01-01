@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $msixRoot = $PSScriptRoot
 $stage = Join-Path $msixRoot "stage"
-$outMsix = Join-Path $msixRoot "AVA_2.0.0.0_x64.msix"
+$outMsix = Join-Path $msixRoot "AVA_2.0.2.0_x64.msix"
 
 $makeappx = Get-Command makeappx.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
 if (-not $makeappx) {
