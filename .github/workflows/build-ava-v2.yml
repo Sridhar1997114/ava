@@ -66,7 +66,6 @@ jobs:
       - name: Build ava.exe, AVA-Web-Setup.exe & AVA-Setup.exe
         shell: pwsh
         run: |
-          $env:WHISPER_DONT_GENERATE_BINDINGS = "1"
           $hit = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\MartinStorsjo.LLVM-MinGW*\*\bin" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $hit) {
             $cmd = Get-Command x86_64-w64-mingw32-clang -ErrorAction SilentlyContinue
@@ -81,6 +80,8 @@ jobs:
             $env:REAL_CLANGXX = Join-Path $hit.FullName "clang++.exe"
             $env:CXX = "$env:RUNNER_TEMP\cxx_wrap.exe"
             $env:CC = Join-Path $hit.FullName "clang.exe"
+            $mingwInc = (Join-Path $hit.Parent.FullName "x86_64-w64-mingw32\include") -replace '\\', '/'
+            $env:BINDGEN_EXTRA_CLANG_ARGS = "--target=x86_64-pc-windows-gnu -isystem $mingwInc"
           } else {
             $env:PATH = $cleanPath
           }
@@ -178,5 +179,11 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name || 'ava-v2.0.2' }}
-          name: AVA ${{ github.ref_name || 'v2.0.2' }} — 100% Private Local Voice AI (Windows & macOS)
+          name: AVA v2.0.2 — 100% Private Local Voice AI (Windows & macOS)
+          make_latest: true
+          body: |
+            Official AVA v2.0.2 release for Windows & macOS — 100% local on-device voice dictation.
+            - Automatic background update checks & silent one-click upgrade for standalone installers (Store builds remain Windows Store managed with zero update calls)
+            - Preserves theme, HUD, hotkey, mic gain, Day-1 journals, and chosen voice tier across upgrades
+            - Cleaned branding, updated UPI / Razorpay support links, and refreshed Windows & macOS packages
           files: release_files/*
