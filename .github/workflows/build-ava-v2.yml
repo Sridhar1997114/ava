@@ -71,7 +71,18 @@ jobs:
             $cmd = Get-Command x86_64-w64-mingw32-clang -ErrorAction SilentlyContinue
             if ($cmd) { $hit = Get-Item (Split-Path -Parent $cmd.Source) }
           }
-          if ($hit) { $env:PATH = "$($hit.FullName);$env:PATH" }
+          $cleanPath = ($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch '\\Git\\usr\\bin' -and $_ -notmatch '\\msys') }) -join ';'
+          if ($hit) {
+            $env:PATH = "$($hit.FullName);$cleanPath"
+            [IO.File]::WriteAllText("$env:RUNNER_TEMP\cxx_wrap.rs", 'use std::process::{Command,exit}; fn main(){ let r=std::env::var("REAL_CLANGXX").unwrap(); let a:Vec<_>=std::env::args().skip(1).filter(|s| s!="/utf-8" && !s.ends_with("/Git/utf-8")).collect(); exit(Command::new(r).args(a).status().unwrap().code().unwrap_or(1)); }')
+            rustc "$env:RUNNER_TEMP\cxx_wrap.rs" -o "$env:RUNNER_TEMP\cxx_wrap.exe"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $env:REAL_CLANGXX = Join-Path $hit.FullName "clang++.exe"
+            $env:CXX = "$env:RUNNER_TEMP\cxx_wrap.exe"
+            $env:CC = Join-Path $hit.FullName "clang.exe"
+          } else {
+            $env:PATH = $cleanPath
+          }
 
           cargo build --release --manifest-path v3-rust\Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

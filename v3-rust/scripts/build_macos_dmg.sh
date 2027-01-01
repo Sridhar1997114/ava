@@ -90,6 +90,22 @@ else
     rm -f "$TMP_TGZ"
   fi
   if [ ! -f "$ORT_DYLIB" ]; then
+    echo "  ORT_X64_URL unavailable; extracting verified x86_64 dylib from ava-v2.0 release DMG..."
+    AVA_PREV_DMG_URL="${AVA_PREV_DMG_URL:-https://github.com/Sridhar1997114/ava/releases/download/ava-v2.0/AVA-v2.0-macOS-Intel-Lite.dmg}"
+    TMP_DMG="$(mktemp -t ava_ort_x64.XXXXXX.dmg)"
+    if curl -fsSL -o "$TMP_DMG" "$AVA_PREV_DMG_URL"; then
+      TMP_MNT="$(mktemp -d)"
+      if hdiutil attach "$TMP_DMG" -nobrowse -readonly -mountpoint "$TMP_MNT" >/dev/null 2>&1; then
+        if [ -f "$TMP_MNT/AVA.app/Contents/Frameworks/libonnxruntime.dylib" ]; then
+          cp -L "$TMP_MNT/AVA.app/Contents/Frameworks/libonnxruntime.dylib" "$ORT_DYLIB"
+        fi
+        hdiutil detach "$TMP_MNT" >/dev/null 2>&1 || true
+      fi
+      rm -rf "$TMP_MNT"
+    fi
+    rm -f "$TMP_DMG"
+  fi
+  if [ ! -f "$ORT_DYLIB" ]; then
     echo "ERROR: libonnxruntime.dylib not found for Intel x86_64 (build ort-deps release first)." >&2
     exit 1
   fi
