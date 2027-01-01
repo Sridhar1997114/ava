@@ -87,7 +87,13 @@ jobs:
           }
 
           cargo build --release --manifest-path v3-rust\Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) {
+            Get-ChildItem "v3-rust\target\release\build" -Recurse -Filter "ggml*.a" -File -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item $_.FullName -Destination (Join-Path $_.DirectoryName ("lib" + $_.Name)) -Force
+            }
+            cargo build --release --manifest-path v3-rust\Cargo.toml
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           cargo build --release --manifest-path v3-rust\setup\Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --bin pack_overlay --manifest-path v3-rust\setup\Cargo.toml
