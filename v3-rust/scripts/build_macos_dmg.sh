@@ -90,7 +90,21 @@ else
     rm -f "$TMP_TGZ"
   fi
   if [ ! -f "$ORT_DYLIB" ]; then
-    echo "  ORT_X64_URL unavailable; extracting verified x86_64 dylib from ava-v2.0 release DMG..."
+    echo "  ORT_X64_URL unavailable; trying official Microsoft ORT 1.23.2 (osx-x86_64)..."
+    TMP_TGZ="$(mktemp -t ort_ms_x64.XXXXXX.tgz)"
+    if curl -fsSL -o "$TMP_TGZ" "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-osx-x86_64-1.23.2.tgz"; then
+      TMP_EXT="$(mktemp -d)"
+      tar -xzf "$TMP_TGZ" -C "$TMP_EXT"
+      FOUND_DYLIB="$(find "$TMP_EXT" -name "libonnxruntime*.dylib" -type f | head -n 1 || true)"
+      if [ -n "$FOUND_DYLIB" ]; then
+        cp -L "$FOUND_DYLIB" "$ORT_DYLIB"
+      fi
+      rm -rf "$TMP_EXT"
+    fi
+    rm -f "$TMP_TGZ"
+  fi
+  if [ ! -f "$ORT_DYLIB" ]; then
+    echo "  Trying ava-v2.0 release DMG fallback..."
     AVA_PREV_DMG_URL="${AVA_PREV_DMG_URL:-https://github.com/Sridhar1997114/ava/releases/download/ava-v2.0/AVA-v2.0-macOS-Intel-Lite.dmg}"
     TMP_DMG="$(mktemp -t ava_ort_x64.XXXXXX.dmg)"
     if curl -fsSL -o "$TMP_DMG" "$AVA_PREV_DMG_URL"; then
