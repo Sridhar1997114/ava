@@ -11,7 +11,7 @@
   <Identity
     Name="AGNAA.AVA-AGNAAVoiceAgent"
     Publisher="CN=26258AAF-4211-431B-8FCB-F7B66C2A2498"
-    Version="2.0.2.0"
+    Version="2.0.3.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

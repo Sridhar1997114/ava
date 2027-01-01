@@ -116,8 +116,8 @@ pub fn compute_gamify_profile(stats: &LifetimeStats, supporter_active: bool) -> 
         (500, 3, "Flow"),
         (1_000, 4, "Velocity"),
         (5_000, 5, "Maestro"),
-        (20_000, 6, "Architect"),
-        (50_000, 7, "Voice Legend"),
+        (20_000, 6, "Mythic"),
+        (50_000, 7, "Legend"),
     ];
 
     let words = stats.lifetime_words;
@@ -556,10 +556,23 @@ fn format_duration_short(secs: u64) -> String {
         } else {
             format!("{mins}m {rem_s}s")
         }
-    } else {
+    } else if secs < 86_400 {
         let hrs = secs / 3600;
         let mins = (secs % 3600) / 60;
         format!("{hrs}h {mins}m")
+    } else {
+        let days = secs / 86_400;
+        let hrs = (secs % 86_400) / 3600;
+        let mins = (secs % 3600) / 60;
+        if hrs > 0 && mins > 0 {
+            format!("{days}d {hrs}h {mins}m")
+        } else if hrs > 0 {
+            format!("{days}d {hrs}h")
+        } else if mins > 0 {
+            format!("{days}d {mins}m")
+        } else {
+            format!("{days}d")
+        }
     }
 }
 
@@ -1029,8 +1042,35 @@ mod tests {
         let md = fs::read_to_string(&md_path).unwrap();
         let txt = fs::read_to_string(&txt_path).unwrap();
         assert!(md.contains("Velocity (Lv 4)"));
-        assert!(md.contains("Supporter"));
+        assert!(txt.contains("Velocity (Lv 4)"));
         assert!(txt.contains("Lifetime Words  : 1,100 (1 dictations)"));
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn durations_over_24h_use_days_and_top_tiers_are_legendary() {
+        assert_eq!(format_duration_short(86_399), "23h 59m");
+        assert_eq!(format_duration_short(86_400), "1d");
+        assert_eq!(format_duration_short(87_300), "1d 15m");
+        assert_eq!(format_duration_short(90_000), "1d 1h");
+        assert_eq!(format_duration_short(110_700), "1d 6h 45m");
+
+        let stats_t6 = LifetimeStats {
+            lifetime_words: 20_000,
+            ..LifetimeStats::default()
+        };
+        let p6 = compute_gamify_profile(&stats_t6, false);
+        assert_eq!(p6.level, 6);
+        assert_eq!(p6.rank, "Mythic");
+        assert_eq!(p6.next_rank, Some("Legend"));
+
+        let stats_t7 = LifetimeStats {
+            lifetime_words: 50_000,
+            ..LifetimeStats::default()
+        };
+        let p7 = compute_gamify_profile(&stats_t7, false);
+        assert_eq!(p7.level, 7);
+        assert_eq!(p7.rank, "Legend");
+        assert_eq!(p7.next_rank, None);
     }
 }

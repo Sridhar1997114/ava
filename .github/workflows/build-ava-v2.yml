@@ -184,12 +184,13 @@ jobs:
           ls -lh release_files/
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name || 'ava-v2.0.2' }}
-          name: AVA v2.0.2 — 100% Private Local Voice AI (Windows & macOS)
+          tag_name: ${{ github.ref_name || 'ava-v2.0.3' }}
+          name: AVA v2.0.3 — 100% Private Local Voice AI (Windows & macOS)
           make_latest: true
           body: |
-            Official AVA v2.0.2 release for Windows & macOS — 100% local on-device voice dictation.
-            - Automatic background update checks & silent one-click upgrade for standalone installers (Store builds remain Windows Store managed with zero update calls)
-            - Preserves theme, HUD, hotkey, mic gain, Day-1 journals, and chosen voice tier across upgrades
-            - Cleaned branding, updated UPI / Razorpay support links, and refreshed Windows & macOS packages
+            Official AVA v2.0.3 release for Windows & macOS — 100% local on-device voice dictation.
+            - Fixed `Quit AVA` from the system tray so the tray icon disappears and AVA exits immediately without lingering background processes
+            - Decluttered the system tray context menu (removed QR/UPI shortcuts; left-click opens AVA cleanly)
+            - Upgraded experience tiers (`Mythic` & `Legend`) with a faceted Shield rank badge and `days + hours/minutes` formatting once time saved crosses 24 hours
+            - Includes an always-active `Check Updates` button in Settings & Tray (silent self-upgrade for standalone installs; Store-compliant Microsoft Store update link for Store installs)
           files: release_files/*

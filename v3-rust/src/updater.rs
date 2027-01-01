@@ -6,6 +6,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const STORE_PDP_URI: &str = "ms-windows-store://pdp/?ProductId=9PFQR9J8XBWP";
 
 const RELEASES_LATEST_URL: &str = "https://github.com/Sridhar1997114/ava/releases/latest";
 const RELEASE_DOWNLOAD_BASE: &str = "https://github.com/Sridhar1997114/ava/releases/download";

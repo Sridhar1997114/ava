@@ -67,6 +67,7 @@ enum AppEvent {
         ready: bool,
         staged_exe: Option<std::path::PathBuf>,
         mac_url: Option<String>,
+        store_uri: Option<String>,
         status_msg: Option<(String, StatusKind)>,
     },
     #[cfg(target_os = "macos")]
@@ -490,6 +491,7 @@ fn export_and_reveal_markdown(history: &HistoryStore, supporter_active: bool) ->
 
 fn spawn_manual_update_check(
     update_busy: &Arc<AtomicBool>,
+    store_managed: bool,
     ev_tx: &Sender<AppEvent>,
     #[cfg(target_os = "windows")] window: Option<&ui::AvaWindow>,
 ) {
@@ -498,7 +500,7 @@ fn spawn_manual_update_check(
     }
     #[cfg(target_os = "windows")]
     if let Some(w) = window {
-        w.set_update_ui("Checking…", false, false);
+        w.set_update_ui("Checking…", false);
         w.set_status("Checking for AVA updates...", ui::VisualState::Processing);
     }
     #[cfg(target_os = "macos")]
@@ -507,12 +509,12 @@ fn spawn_manual_update_check(
     let tx = ev_tx.clone();
     let busy = Arc::clone(update_busy);
     thread::spawn(move || {
-        run_update_worker(&tx, false);
+        run_update_worker(&tx, false, store_managed);
         busy.store(false, Ordering::SeqCst);
     });
 }
 
-fn run_update_worker(tx: &Sender<AppEvent>, silent: bool) {
+fn run_update_worker(tx: &Sender<AppEvent>, silent: bool, store_managed: bool) {
     updater::record_check_now();
     match updater::check_latest_release() {
         Ok(updater::ReleaseCheck::UpToDate { current }) => {
@@ -522,6 +524,7 @@ fn run_update_worker(tx: &Sender<AppEvent>, silent: bool) {
                     ready: false,
                     staged_exe: None,
                     mac_url: None,
+                    store_uri: None,
                     status_msg: Some((
                         format!("AVA v{current} is up to date"),
                         StatusKind::Success,
@@ -531,12 +534,30 @@ fn run_update_worker(tx: &Sender<AppEvent>, silent: bool) {
         }
         Ok(updater::ReleaseCheck::Available { tag, version, .. }) => {
             #[cfg(target_os = "windows")]
+            if store_managed {
+                let _ = tx.send(AppEvent::UpdateState {
+                    label: format!("Store v{version}"),
+                    ready: true,
+                    staged_exe: None,
+                    mac_url: None,
+                    store_uri: Some(updater::STORE_PDP_URI.to_string()),
+                    status_msg: Some((
+                        format!("AVA v{version} available · Click Store v{version} to open Microsoft Store"),
+                        StatusKind::Success,
+                    )),
+                });
+                return;
+            }
+            #[cfg(not(target_os = "windows"))]
+            let _ = store_managed;
+            #[cfg(target_os = "windows")]
             {
                 let _ = tx.send(AppEvent::UpdateState {
                     label: "Downloading…".to_string(),
                     ready: false,
                     staged_exe: None,
                     mac_url: None,
+                    store_uri: None,
                     status_msg: if silent {
                         None
                     } else {
@@ -550,6 +571,7 @@ fn run_update_worker(tx: &Sender<AppEvent>, silent: bool) {
                             ready: true,
                             staged_exe: Some(path),
                             mac_url: None,
+                            store_uri: None,
                             status_msg: Some((
                                 format!("AVA v{ver} ready · Click Install v{ver} to update"),
                                 StatusKind::Success,
@@ -566,6 +588,7 @@ fn run_update_worker(tx: &Sender<AppEvent>, silent: bool) {
                             ready: false,
                             staged_exe: None,
                             mac_url: None,
+                            store_uri: None,
                             status_msg: if silent {
                                 None
                             } else {
@@ -583,6 +606,7 @@ fn run_update_worker(tx: &Sender<AppEvent>, silent: bool) {
                     ready: true,
                     staged_exe: None,
                     mac_url: Some(url),
+                    store_uri: None,
                     status_msg: Some((
                         format!("AVA v{version} available · Open Tray -> Install Update"),
                         StatusKind::Success,
@@ -601,6 +625,7 @@ fn run_update_worker(tx: &Sender<AppEvent>, silent: bool) {
                     ready: false,
                     staged_exe: None,
                     mac_url: None,
+                    store_uri: None,
                     status_msg: Some((e, StatusKind::Error)),
                 });
             }
@@ -784,27 +809,21 @@ fn main() {
     let mut staged_update_exe: Option<std::path::PathBuf> = None;
     let mut staged_update_ver: Option<String> = None;
     let mut mac_update_url: Option<String> = None;
+    let mut store_update_uri: Option<String> = None;
     if !store_managed {
         if let Some((ver, path)) = updater::ready_pending_update() {
             #[cfg(target_os = "windows")]
             if let Some(ref w) = window {
-                w.set_update_ui(&format!("Install v{ver}"), true, false);
+                w.set_update_ui(&format!("Install v{ver}"), true);
             }
             staged_update_ver = Some(ver);
             staged_update_exe = Some(path);
-        }
-    } else {
-        #[cfg(target_os = "windows")]
-        if let Some(ref w) = window {
-            w.set_update_ui("Store Managed", false, true);
         }
     }
 
     let tray_menu = Menu::new();
     let open_item = MenuItem::new("Open AVA", true, None);
     let export_item = MenuItem::new("Export Conversation (.md)", true, None);
-    let qr_item = MenuItem::new("Show Support QR (8826214348@ybl)", true, None);
-    let upi_item = MenuItem::new("Copy UPI (8826214348@ybl)", true, None);
     let update_tray_label = match staged_update_ver {
         Some(ref v) => format!("Install Update v{v}"),
         None => "Check for Updates".to_string(),
@@ -813,43 +832,55 @@ fn main() {
     let quit_item = MenuItem::new("Quit AVA", true, None);
     let open_id = open_item.id().clone();
     let export_id = export_item.id().clone();
-    let qr_id = qr_item.id().clone();
-    let upi_id = upi_item.id().clone();
     let update_id = update_item.id().clone();
     let quit_id = quit_item.id().clone();
     tray_menu.append(&open_item).unwrap();
     tray_menu.append(&export_item).unwrap();
-    tray_menu.append(&qr_item).unwrap();
-    tray_menu.append(&upi_item).unwrap();
-    if !store_managed {
-        tray_menu.append(&update_item).unwrap();
-    }
+    tray_menu.append(&update_item).unwrap();
     tray_menu.append(&quit_item).unwrap();
 
-    let tray_icon = TrayIconBuilder::new()
+    let (menu_tx, menu_rx) = mpsc::channel::<MenuEvent>();
+    let menu_wake = event_loop.create_proxy();
+    MenuEvent::set_event_handler(Some(move |ev| {
+        let _ = menu_tx.send(ev);
+        let _ = menu_wake.send_event(());
+    }));
+
+    let (tray_click_tx, tray_click_rx) = mpsc::channel::<TrayIconEvent>();
+    let tray_wake = event_loop.create_proxy();
+    TrayIconEvent::set_event_handler(Some(move |ev| {
+        let _ = tray_click_tx.send(ev);
+        let _ = tray_wake.send_event(());
+    }));
+
+    let mut tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(tray_menu))
+        .with_menu_on_left_click(false)
         .with_tooltip(format!("AVA - AGNAA™ Voice Agent ({hotkey_label}) · © 2026 AGNAA FOUNDATION"))
         .with_icon(create_tray_icon(TrayState::Idle))
         .build()
         .ok();
 
     let (ev_tx, ev_rx) = mpsc::channel::<AppEvent>();
-    if !is_smoke && !store_managed && staged_update_exe.is_none() && updater::should_auto_check() {
+    if !is_smoke && staged_update_exe.is_none() && updater::should_auto_check() {
         let tx = ev_tx.clone();
         thread::spawn(move || {
             thread::sleep(Duration::from_secs(4));
-            run_update_worker(&tx, true);
+            run_update_worker(&tx, true, store_managed);
         });
     }
     #[cfg(target_os = "macos")]
     let mut mac_bg_started = false;
-    let menu_rx = MenuEvent::receiver();
-    let tray_click_rx = TrayIconEvent::receiver();
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     let hotkey_rx = global_hotkey::GlobalHotKeyEvent::receiver();
+    let mut exiting = false;
 
     #[allow(deprecated)]
-    let _ = event_loop.run(move |_event, elwt| {
+    let _ = event_loop.run(move |event, elwt| {
+        if exiting || matches!(event, winit::event::Event::LoopExiting) {
+            elwt.exit();
+            return;
+        }
         elwt.set_control_flow(ControlFlow::WaitUntil(
             Instant::now() + Duration::from_millis(20),
         ));
@@ -890,17 +921,23 @@ fn main() {
 
         while let Ok(menu_event) = menu_rx.try_recv() {
             if menu_event.id == quit_id {
+                exiting = true;
+                drop(tray_icon.take());
+                is_recording.store(false, Ordering::SeqCst);
+                tts.stop();
                 #[cfg(not(target_os = "macos"))]
-                if let Ok(eng) = engine_slot.lock() {
-                    eng.shutdown_gpu();
-                }
+                recorder.stop_capture();
                 #[cfg(target_os = "macos")]
-                if let Ok(g) = engine_slot.lock() {
-                    if let Some(ref eng) = *g {
-                        eng.shutdown_gpu();
-                    }
+                if let Some(ref mut rec) = recorder {
+                    rec.stop_capture();
                 }
+                #[cfg(target_os = "windows")]
+                if let Some(ref w) = window {
+                    w.destroy();
+                }
+                try_shutdown_engine_fast(&engine_slot);
                 elwt.exit();
+                return;
             } else if menu_event.id == open_id {
                 #[cfg(target_os = "windows")]
                 if let Some(ref w) = window {
@@ -930,51 +967,47 @@ fn main() {
                         let _ = e;
                     }
                 }
-            } else if menu_event.id == qr_id {
-                #[cfg(target_os = "windows")]
-                let upi = ui::UPI_ID;
-                #[cfg(not(target_os = "windows"))]
-                let upi = "8826214348@ybl";
-                if let Ok(mut cb) = arboard::Clipboard::new() {
-                    let _ = cb.set_text(upi.to_string());
-                }
-                #[cfg(target_os = "windows")]
-                if let Some(ref w) = window {
-                    w.open_support_qr();
-                }
-            } else if menu_event.id == upi_id {
-                #[cfg(target_os = "windows")]
-                let upi = ui::UPI_ID;
-                #[cfg(not(target_os = "windows"))]
-                let upi = "8826214348@ybl";
-                if let Ok(mut cb) = arboard::Clipboard::new() {
-                    let _ = cb.set_text(upi.to_string());
-                }
-                #[cfg(target_os = "windows")]
-                if let Some(ref w) = window {
-                    w.set_status(&format!("Copied UPI ID: {upi}"), ui::VisualState::Success);
-                }
-            } else if !store_managed && menu_event.id == update_id {
+            } else if menu_event.id == update_id {
                 if let Some(ref staged) = staged_update_exe {
                     match updater::launch_staged_update(staged) {
                         Ok(()) => {
+                            exiting = true;
+                            drop(tray_icon.take());
+                            is_recording.store(false, Ordering::SeqCst);
+                            tts.stop();
                             #[cfg(not(target_os = "macos"))]
-                            if let Ok(eng) = engine_slot.lock() {
-                                eng.shutdown_gpu();
+                            recorder.stop_capture();
+                            #[cfg(target_os = "windows")]
+                            if let Some(ref w) = window {
+                                w.destroy();
                             }
+                            try_shutdown_engine_fast(&engine_slot);
                             elwt.exit();
+                            return;
                         }
                         Err(e) => {
                             staged_update_exe = None;
                             update_item.set_text("Check for Updates");
                             #[cfg(target_os = "windows")]
                             if let Some(ref w) = window {
-                                w.set_update_ui("Retry Update", false, false);
+                                w.set_update_ui("Retry Update", false);
                                 w.set_status(&e, ui::VisualState::Error);
                             }
                             let _ = e;
                         }
                     }
+                } else if let Some(ref uri) = store_update_uri {
+                    #[cfg(target_os = "windows")]
+                    {
+                        let _ = std::process::Command::new("explorer.exe").arg(uri).spawn();
+                        if let Some(ref w) = window {
+                            w.set_status(
+                                "Opening Microsoft Store update page...",
+                                ui::VisualState::Success,
+                            );
+                        }
+                    }
+                    let _ = uri;
                 } else if let Some(ref url) = mac_update_url {
                     #[cfg(target_os = "macos")]
                     let _ = std::process::Command::new("open").arg(url).spawn();
@@ -982,6 +1015,7 @@ fn main() {
                 } else {
                     spawn_manual_update_check(
                         &update_busy,
+                        store_managed,
                         &ev_tx,
                         #[cfg(target_os = "windows")]
                         window.as_ref(),
@@ -993,7 +1027,14 @@ fn main() {
         while let Ok(click) = tray_click_rx.try_recv() {
             if matches!(
                 click,
-                TrayIconEvent::Click { .. } | TrayIconEvent::DoubleClick { .. }
+                TrayIconEvent::Click {
+                    button: tray_icon::MouseButton::Left,
+                    button_state: tray_icon::MouseButtonState::Up,
+                    ..
+                } | TrayIconEvent::DoubleClick {
+                    button: tray_icon::MouseButton::Left,
+                    ..
+                }
             ) {
                 #[cfg(target_os = "windows")]
                 if let Some(ref w) = window {
@@ -1069,7 +1110,16 @@ fn main() {
                     }
                 }
                 mac_ui::MacAction::Quit => {
+                    exiting = true;
+                    drop(tray_icon.take());
+                    is_recording.store(false, Ordering::SeqCst);
+                    tts.stop();
+                    if let Some(ref mut rec) = recorder {
+                        rec.stop_capture();
+                    }
+                    try_shutdown_engine_fast(&engine_slot);
                     elwt.exit();
+                    return;
                 }
             }
         }
@@ -1403,27 +1453,45 @@ fn main() {
                     }
                 }
                 ui::UiAction::UpdateAction => {
-                    if !store_managed {
-                        if let Some(ref staged) = staged_update_exe {
-                            match updater::launch_staged_update(staged) {
-                                Ok(()) => {
-                                    if let Ok(eng) = engine_slot.lock() {
-                                        eng.shutdown_gpu();
-                                    }
-                                    elwt.exit();
+                    if let Some(ref staged) = staged_update_exe {
+                        match updater::launch_staged_update(staged) {
+                            Ok(()) => {
+                                exiting = true;
+                                drop(tray_icon.take());
+                                is_recording.store(false, Ordering::SeqCst);
+                                tts.stop();
+                                recorder.stop_capture();
+                                if let Some(ref w) = window {
+                                    w.destroy();
                                 }
-                                Err(e) => {
-                                    staged_update_exe = None;
-                                    update_item.set_text("Check for Updates");
-                                    if let Some(ref w) = window {
-                                        w.set_update_ui("Retry Update", false, false);
-                                        w.set_status(&e, ui::VisualState::Error);
-                                    }
+                                try_shutdown_engine_fast(&engine_slot);
+                                elwt.exit();
+                                return;
+                            }
+                            Err(e) => {
+                                staged_update_exe = None;
+                                update_item.set_text("Check for Updates");
+                                if let Some(ref w) = window {
+                                    w.set_update_ui("Retry Update", false);
+                                    w.set_status(&e, ui::VisualState::Error);
                                 }
                             }
-                        } else {
-                            spawn_manual_update_check(&update_busy, &ev_tx, window.as_ref());
                         }
+                    } else if let Some(ref uri) = store_update_uri {
+                        let _ = std::process::Command::new("explorer.exe").arg(uri).spawn();
+                        if let Some(ref w) = window {
+                            w.set_status(
+                                "Opening Microsoft Store update page...",
+                                ui::VisualState::Success,
+                            );
+                        }
+                    } else {
+                        spawn_manual_update_check(
+                            &update_busy,
+                            store_managed,
+                            &ev_tx,
+                            window.as_ref(),
+                        );
                     }
                 }
             }
@@ -1457,19 +1525,22 @@ fn main() {
                     ready,
                     staged_exe,
                     mac_url,
+                    store_uri,
                     status_msg,
                 } => {
                     if let Some(exe) = staged_exe {
                         staged_update_exe = Some(exe);
                         update_item.set_text(&format!("{label} & Relaunch"));
-                    }
-                    if let Some(url) = mac_url {
+                    } else if let Some(url) = mac_url {
                         mac_update_url = Some(url);
                         update_item.set_text(&format!("Download AVA ({label})"));
+                    } else if let Some(uri) = store_uri {
+                        store_update_uri = Some(uri);
+                        update_item.set_text(&format!("Update in Store ({label})"));
                     }
                     #[cfg(target_os = "windows")]
                     if let Some(ref w) = window {
-                        w.set_update_ui(&label, ready, store_managed);
+                        w.set_update_ui(&label, ready);
                         if let Some((ref msg, kind)) = status_msg {
                             w.set_status(msg, map_status(kind));
                         }
@@ -1843,16 +1914,32 @@ fn main() {
             }
         }
     });
-    #[cfg(not(target_os = "macos"))]
-    if let Ok(eng) = exit_engine_slot.lock() {
-        eng.shutdown_gpu();
-    };
-    #[cfg(target_os = "macos")]
-    if let Ok(g) = exit_engine_slot.lock() {
-        if let Some(ref eng) = *g {
+    try_shutdown_engine_fast(&exit_engine_slot);
+    std::process::exit(0);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn try_shutdown_engine_fast(slot: &Arc<Mutex<Arc<SttEngine>>>) {
+    for _ in 0..8 {
+        if let Ok(eng) = slot.try_lock() {
             eng.shutdown_gpu();
+            return;
         }
-    };
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn try_shutdown_engine_fast(slot: &Arc<Mutex<Option<Arc<SttEngine>>>>) {
+    for _ in 0..8 {
+        if let Ok(g) = slot.try_lock() {
+            if let Some(ref eng) = *g {
+                eng.shutdown_gpu();
+            }
+            return;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
 }
 
 #[cfg(target_os = "macos")]

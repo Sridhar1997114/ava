@@ -1431,6 +1431,113 @@ pub unsafe fn gp_draw_agnaa_upi_qr(
 }
 
 #[cfg(target_os = "windows")]
+pub unsafe fn gp_draw_rank_shield(
+    gp: *mut GpGraphics,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    level: u8,
+    dark_mode: bool,
+) {
+    let r = (size * 0.5).max(3.0);
+    let outline: [PointF; 6] = [
+        PointF { X: cx, Y: cy - r * 0.94 },
+        PointF { X: cx + r * 0.80, Y: cy - r * 0.66 },
+        PointF { X: cx + r * 0.72, Y: cy + r * 0.16 },
+        PointF { X: cx, Y: cy + r * 0.96 },
+        PointF { X: cx - r * 0.72, Y: cy + r * 0.16 },
+        PointF { X: cx - r * 0.80, Y: cy - r * 0.66 },
+    ];
+    let left_facet: [PointF; 4] = [
+        PointF { X: cx, Y: cy - r * 0.88 },
+        PointF { X: cx, Y: cy + r * 0.90 },
+        PointF { X: cx - r * 0.66, Y: cy + r * 0.15 },
+        PointF { X: cx - r * 0.74, Y: cy - r * 0.62 },
+    ];
+
+    let (top_col, bot_col, rim_col, emblem_col) = if level >= 7 {
+        (
+            argb(255, 250, 204, 21),
+            argb(255, 139, 92, 246),
+            argb(255, 254, 240, 138),
+            argb(255, 255, 255, 255),
+        )
+    } else if level >= 6 {
+        (
+            argb(255, 167, 139, 250),
+            argb(255, 59, 130, 246),
+            if dark_mode { argb(245, 224, 231, 255) } else { argb(255, 109, 40, 217) },
+            argb(255, 255, 255, 255),
+        )
+    } else {
+        (
+            argb(255, 139, 92, 246),
+            argb(255, 37, 99, 235),
+            if dark_mode { argb(210, 196, 181, 253) } else { argb(230, 91, 33, 182) },
+            argb(245, 255, 255, 255),
+        )
+    };
+
+    let rc_grad = RectF {
+        X: cx - r,
+        Y: cy - r,
+        Width: r * 2.0,
+        Height: r * 2.0,
+    };
+    let mut grad: *mut GpLineGradient = null_mut();
+    GdipCreateLineBrushFromRect(
+        &rc_grad,
+        top_col,
+        bot_col,
+        LinearGradientModeVertical,
+        WrapModeTileFlipXY,
+        &mut grad,
+    );
+    if !grad.is_null() {
+        GdipFillPolygon(gp, grad as *mut GpBrush, outline.as_ptr(), 6, FillModeAlternate);
+        GdipDeleteBrush(grad as *mut GpBrush);
+    }
+
+    let mut sheen = null_mut();
+    GdipCreateSolidFill(argb(46, 255, 255, 255), &mut sheen);
+    if !sheen.is_null() {
+        GdipFillPolygon(gp, sheen as *mut GpBrush, left_facet.as_ptr(), 4, FillModeAlternate);
+        GdipDeleteBrush(sheen as *mut GpBrush);
+    }
+
+    let mut path: *mut GpPath = null_mut();
+    GdipCreatePath(FillModeAlternate, &mut path);
+    if !path.is_null() {
+        GdipAddPathPolygon(path, outline.as_ptr(), 6);
+        let mut pen: *mut GpPen = null_mut();
+        GdipCreatePen1(rim_col, (size * 0.10).max(1.0), UnitPixel, &mut pen);
+        if !pen.is_null() {
+            GdipDrawPath(gp, pen, path);
+            GdipDeletePen(pen);
+        }
+        GdipDeletePath(path);
+    }
+
+    let star_r = r * if level >= 6 { 0.40 } else { 0.28 };
+    let spark: [PointF; 8] = [
+        PointF { X: cx, Y: cy - star_r },
+        PointF { X: cx + star_r * 0.28, Y: cy - star_r * 0.28 },
+        PointF { X: cx + star_r, Y: cy },
+        PointF { X: cx + star_r * 0.28, Y: cy + star_r * 0.28 },
+        PointF { X: cx, Y: cy + star_r },
+        PointF { X: cx - star_r * 0.28, Y: cy + star_r * 0.28 },
+        PointF { X: cx - star_r, Y: cy },
+        PointF { X: cx - star_r * 0.28, Y: cy - star_r * 0.28 },
+    ];
+    let mut emb = null_mut();
+    GdipCreateSolidFill(emblem_col, &mut emb);
+    if !emb.is_null() {
+        GdipFillPolygon(gp, emb as *mut GpBrush, spark.as_ptr(), 8, FillModeAlternate);
+        GdipDeleteBrush(emb as *mut GpBrush);
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub unsafe fn dpi_scale(hwnd: HWND) -> f32 {
     let dpi = GetDpiForWindow(hwnd);
     if dpi > 0 {

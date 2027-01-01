@@ -4,7 +4,7 @@ mod imp {
     use crate::supporter::SupporterUiInfo;
     use crate::win_gfx::{
         argb, dpi_scale, ensure_gdiplus, gp_draw_agnaa_brand_mark, gp_draw_agnaa_delta_logo, gp_draw_agnaa_upi_qr,
-        gp_draw_aurora_canvas, gp_draw_ava_triangles, gp_draw_text, gp_draw_toggle_pill,
+        gp_draw_aurora_canvas, gp_draw_ava_triangles, gp_draw_rank_shield, gp_draw_text, gp_draw_toggle_pill,
         gp_fill_gradient_round_rect, gp_fill_round_rect, palette, rect,
         rgb, rui_badge_bg, rui_button, rui_card, rui_status_dot, rui_tab_trigger, rui_tabs_track,
         rui_theme_toggle, sc, to_wide, AppleTypo, Palette, RuiBadgeTone, RuiBtnVariant,
@@ -36,8 +36,8 @@ mod imp {
         ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, GetClientRect, GetSystemMetrics, GetWindowLongPtrW,
-        IsWindowVisible, KillTimer, LoadCursorW, LoadIconW, MoveWindow, RegisterClassExW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetSystemMetrics, GetWindowLongPtrW,
+        IsWindow, IsWindowVisible, KillTimer, LoadCursorW, LoadIconW, MoveWindow, RegisterClassExW,
         SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW, ShowWindow,
         SystemParametersInfoW, UpdateLayeredWindow, CW_USEDEFAULT, GWLP_USERDATA, HTCLIENT,
         IDC_ARROW, IDC_HAND, MINMAXINFO, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SW_HIDE,
@@ -208,7 +208,6 @@ mod imp {
         autostart_enabled: bool,
         update_label: String,
         update_ready: bool,
-        update_store_managed: bool,
         status: String,
         live_text: String,
         visual_state: VisualState,
@@ -415,7 +414,6 @@ mod imp {
                     autostart_enabled,
                     update_label: "Check Updates".to_string(),
                     update_ready: false,
-                    update_store_managed: false,
                     status: "Hold [Ctrl + Win] to dictate  ·  Double-tap hands-free".to_string(),
                     live_text: String::new(),
                     visual_state: VisualState::Idle,
@@ -466,6 +464,9 @@ mod imp {
 
         pub fn show(&self) {
             unsafe {
+                if IsWindow(self.hwnd) == 0 {
+                    return;
+                }
                 ShowWindow(self.hwnd, SW_RESTORE);
                 SetForegroundWindow(self.hwnd);
                 SetTimer(self.hwnd, TIMER_IDLE_LIFE, 33, None);
@@ -473,18 +474,31 @@ mod imp {
             }
         }
 
-        pub fn open_support_qr(&self) {
+        pub fn destroy(&self) {
             unsafe {
-                if !self.state_ptr.is_null() {
-                    let st = &mut *self.state_ptr;
-                    st.page = UiPage::Support;
-                    st.hovered = None;
-                    st.hovered_card = None;
+                if IsWindow(self.hwnd) != 0 {
+                    let _ = KillTimer(self.hwnd, TIMER_IDLE_LIFE);
+                    let _ = KillTimer(self.hwnd, TIMER_ACTIVE_ANIM);
+                    let _ = KillTimer(self.hwnd, TIMER_HUD_AUTOHIDE);
+                    if !self.state_ptr.is_null() {
+                        let st = &mut *self.state_ptr;
+                        st.hud_active = false;
+                        st.nudge_active = false;
+                        if !st.hud_hwnd.is_null() && IsWindow(st.hud_hwnd) != 0 {
+                            ShowWindow(st.hud_hwnd, SW_HIDE);
+                            SetWindowLongPtrW(st.hud_hwnd, GWLP_USERDATA, 0);
+                            DestroyWindow(st.hud_hwnd);
+                            st.hud_hwnd = null_mut();
+                        }
+                        if !st.nudge_hwnd.is_null() && IsWindow(st.nudge_hwnd) != 0 {
+                            ShowWindow(st.nudge_hwnd, SW_HIDE);
+                            SetWindowLongPtrW(st.nudge_hwnd, GWLP_USERDATA, 0);
+                            DestroyWindow(st.nudge_hwnd);
+                            st.nudge_hwnd = null_mut();
+                        }
+                    }
+                    DestroyWindow(self.hwnd);
                 }
-                ShowWindow(self.hwnd, SW_RESTORE);
-                SetForegroundWindow(self.hwnd);
-                SetTimer(self.hwnd, TIMER_IDLE_LIFE, 33, None);
-                InvalidateRect(self.hwnd, null(), 0);
             }
         }
 
@@ -606,13 +620,12 @@ mod imp {
             }
         }
 
-        pub fn set_update_ui(&self, label: &str, ready: bool, store_managed: bool) {
+        pub fn set_update_ui(&self, label: &str, ready: bool) {
             unsafe {
                 if !self.state_ptr.is_null() {
                     let st = &mut *self.state_ptr;
                     st.update_label = label.to_string();
                     st.update_ready = ready;
-                    st.update_store_managed = store_managed;
                     if IsWindowVisible(self.hwnd) != 0 {
                         InvalidateRect(self.hwnd, null(), 0);
                     }
@@ -1233,9 +1246,10 @@ mod imp {
             0,
         );
         let rank_lbl = format!("LV {} · {}", st.gamify.level, st.gamify.rank.to_ascii_uppercase());
-        let rank_rc = rect(close_rc.left - sc(130, s), y0 + sc(13, s), sc(122, s), sc(18, s));
-        let r_fg = rui_badge_bg(gp, rank_rc, 9.0 * s, &pal, RuiBadgeTone::Violet);
-        f.typo.draw_single(gp, f.stat_lbl, &rank_lbl, rank_rc, r_fg, 1);
+        let rank_rc = rect(close_rc.left - sc(138, s), y0 + sc(12, s), sc(130, s), sc(20, s));
+        let r_fg = rui_badge_bg(gp, rank_rc, 10.0 * s, &pal, RuiBadgeTone::Violet);
+        gp_draw_rank_shield(gp, (rank_rc.left + sc(11, s)) as f32, (rank_rc.top + sc(10, s)) as f32, 11.5 * s, st.gamify.level, st.dark_mode);
+        f.typo.draw_single(gp, f.stat_lbl, &rank_lbl, rect(rank_rc.left + sc(18, s), rank_rc.top, rank_rc.right - (rank_rc.left + sc(22, s)), sc(20, s)), r_fg, 1);
         f.typo.draw_single(gp, f.btn, "×", close_rc, c_argb(pal.muted, 255), 1);
 
         let f_kpi = f.typo.font(20.0 * s, true);
@@ -1405,6 +1419,16 @@ mod imp {
                     if !st.cached_bg.is_null() {
                         DeleteObject(st.cached_bg as _);
                         st.cached_bg = null_mut();
+                    }
+                    if !st.hud_hwnd.is_null() && IsWindow(st.hud_hwnd) != 0 {
+                        SetWindowLongPtrW(st.hud_hwnd, GWLP_USERDATA, 0);
+                        DestroyWindow(st.hud_hwnd);
+                        st.hud_hwnd = null_mut();
+                    }
+                    if !st.nudge_hwnd.is_null() && IsWindow(st.nudge_hwnd) != 0 {
+                        SetWindowLongPtrW(st.nudge_hwnd, GWLP_USERDATA, 0);
+                        DestroyWindow(st.nudge_hwnd);
+                        st.nudge_hwnd = null_mut();
                     }
                 }
                 0
@@ -2098,14 +2122,42 @@ mod imp {
         f.typo.draw_single(gp, f.stat_lbl, "WORDS", b1_rc, b1_fg, 1);
         f.typo.draw_single(gp, f.meta, &words_sub, rect(pad + sc(16, s), stats_y + sc(39, s), kpi_w - sc(28, s), sc(16, s)), c_argb(pal.muted, 255), 0);
 
-        // Card 2: Time Saved + Rank Badge + XP Progress Bar
+        // Card 2: Time Saved + Legendary Shield Rank Badge + XP Progress Bar
         let k2x = pad + kpi_w + gap;
         let k2w = cw - (kpi_w + gap);
-        f.typo.draw_single(gp, f.stat_num, &st.time_saved_short, rect(k2x + sc(16, s), stats_y + sc(6, s), (k2w - sc(136, s)).max(60), sc(30, s)), c_argb(pal.blue, 255), 0);
-        let b2_w = sc(116, s);
-        let b2_rc = rect(k2x + k2w - b2_w - sc(14, s), stats_y + sc(10, s), b2_w, sc(18, s));
-        let b2_fg = rui_badge_bg(gp, b2_rc, 5.0 * s, pal, RuiBadgeTone::Violet);
-        f.typo.draw_single(gp, f.stat_lbl, &right_badge, b2_rc, b2_fg, 1);
+        let b2_w = sc(126, s);
+        let b2_h = sc(20, s);
+        let b2_rc = rect(k2x + k2w - b2_w - sc(12, s), stats_y + sc(9, s), b2_w, b2_h);
+        let saved_num_w = (k2w - b2_w - sc(32, s)).max(sc(72, s));
+        let saved_custom_font = if st.time_saved_short.len() >= 10 {
+            f.typo.font(18.5 * s, true)
+        } else if st.time_saved_short.len() >= 7 {
+            f.typo.font(21.5 * s, true)
+        } else {
+            null_mut()
+        };
+        let saved_font = if saved_custom_font.is_null() { f.stat_num } else { saved_custom_font };
+        f.typo.draw_single(gp, saved_font, &st.time_saved_short, rect(k2x + sc(16, s), stats_y + sc(6, s), saved_num_w, sc(30, s)), c_argb(pal.blue, 255), 0);
+        if !saved_custom_font.is_null() {
+            windows_sys::Win32::Graphics::GdiPlus::GdipDeleteFont(saved_custom_font);
+        }
+        let b2_fg = rui_badge_bg(gp, b2_rc, 5.5 * s, pal, RuiBadgeTone::Violet);
+        gp_draw_rank_shield(
+            gp,
+            (b2_rc.left + sc(11, s)) as f32,
+            (b2_rc.top + b2_h / 2) as f32,
+            11.5 * s,
+            st.gamify.level,
+            st.dark_mode,
+        );
+        f.typo.draw_single(
+            gp,
+            f.stat_lbl,
+            &right_badge,
+            rect(b2_rc.left + sc(18, s), b2_rc.top, b2_w - sc(22, s), b2_h),
+            b2_fg,
+            1,
+        );
         f.typo.draw_single(gp, f.meta, &saved_sub, rect(k2x + sc(16, s), stats_y + sc(39, s), k2w - sc(28, s), sc(16, s)), c_argb(pal.muted, 255), 0);
         let xp_w = (k2w - sc(32, s)).max(40);
         let xp_y = (stats_y + stats_h - sc(6, s)) as f32;
@@ -2520,16 +2572,11 @@ mod imp {
             let row_y = det_y + sc(22, s);
             let upd_w = sc(126, s);
             let upd_rc = rect(inner_x + inner_w - upd_w, row_y + sc(2, s), upd_w, sc(28, s));
-            if st.update_store_managed {
-                let u_fg = rui_badge_bg(gp, upd_rc, 7.0 * s, pal, RuiBadgeTone::Muted);
-                f.typo.draw_single(gp, f.meta, "Store Managed", upd_rc, u_fg, 1);
-            } else {
-                st.hits.push(HitRegion { rect: upd_rc, id: HitId::UpdateBtn });
-                let u_var = if st.update_ready { RuiBtnVariant::Primary } else { RuiBtnVariant::Outline };
-                rui_button(gp, upd_rc, 7.0 * s, pal, u_var, st.hovered == Some(HitId::UpdateBtn));
-                let u_fg = if st.update_ready { argb(255, 255, 255, 255) } else { c_argb(pal.ink, 255) };
-                f.typo.draw_single(gp, f.btn, &st.update_label, upd_rc, u_fg, 1);
-            }
+            st.hits.push(HitRegion { rect: upd_rc, id: HitId::UpdateBtn });
+            let u_var = if st.update_ready { RuiBtnVariant::Primary } else { RuiBtnVariant::Outline };
+            rui_button(gp, upd_rc, 7.0 * s, pal, u_var, st.hovered == Some(HitId::UpdateBtn));
+            let u_fg = if st.update_ready { argb(255, 255, 255, 255) } else { c_argb(pal.ink, 255) };
+            f.typo.draw_single(gp, f.btn, &st.update_label, upd_rc, u_fg, 1);
             let brand_col = c_argb(pal.ink, 255);
             let mw = gp_draw_agnaa_brand_mark(gp, &f.typo, inner_x as f32, row_y as f32, 30.0 * s, brand_col);
             let tx_x = inner_x + mw.round() as i32 + sc(14, s);
@@ -2849,7 +2896,6 @@ mod imp {
                     autostart_enabled: false,
                     update_label: "Check Updates".to_string(),
                     update_ready: false,
-                    update_store_managed: false,
                     status: "Listening live...".to_string(),
                     live_text: "Almost live transcription streaming cleanly in real time...".to_string(),
                     visual_state: VisualState::Recording,
@@ -3099,4 +3145,4 @@ mod imp {
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::{AvaWindow, UiAction, UiEntry, VisualState, UPI_ID};
+pub use imp::{AvaWindow, UiAction, UiEntry, VisualState};
